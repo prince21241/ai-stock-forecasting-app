@@ -1,3 +1,10 @@
+export interface HealthResponse {
+  status: "healthy" | "degraded" | "unavailable";
+  application: "healthy" | "unavailable";
+  database: "healthy" | "unavailable";
+  redis: "healthy" | "unavailable";
+}
+
 export interface StockPrice {
   trading_date: string;
   open_price: string;

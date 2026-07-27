@@ -1,4 +1,4 @@
-import type { ForecastHistoryResponse, ForecastResponse, StockListResponse, StockNewsResponse, StockSyncResponse } from "../types/stock";
+import type { ForecastHistoryResponse, ForecastResponse, HealthResponse, StockListResponse, StockNewsResponse, StockSyncResponse } from "../types/stock";
 import { normalizeForecast, normalizeForecastHistory } from "../utils/forecast";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "")
@@ -22,6 +22,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(message);
   }
   return response.json() as Promise<T>;
+}
+
+export function loadHealth(): Promise<HealthResponse> {
+  return request("/health");
 }
 
 export function synchronizeStock(symbol: string): Promise<StockSyncResponse> {

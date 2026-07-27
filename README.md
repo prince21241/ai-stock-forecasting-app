@@ -15,7 +15,7 @@ implemented.
 
 ## Architecture and stack
 
-The React/Vite dashboard calls a FastAPI API. Synchronization requests fetch `TIME_SERIES_DAILY` data from Alpha Vantage, normalize prices as decimal values, and upsert them into SQLite. Read responses are cached in Redis for five minutes when Redis is available; Redis failures do not block SQLite reads. See [docs/architecture.md](docs/architecture.md).
+The React/Vite dashboard calls a FastAPI API. Synchronization requests fetch `TIME_SERIES_DAILY` data from Alpha Vantage, normalize prices as decimal values, and upsert them into SQLite. Read responses are cached in Redis for five minutes when Redis is available; Redis failures do not block SQLite reads. The dashboard uses a teal ops console layout with watchlist favorites (Clerk metadata when signed in), live health status, forecast signal/horizons panels, and a close-price chart with prediction range. See [docs/architecture.md](docs/architecture.md).
 
 - Python 3.12, FastAPI, Pydantic v2, HTTPX, LightGBM
 - SQLAlchemy 2 async, aiosqlite, SQLite, Alembic
@@ -212,7 +212,8 @@ Validate Compose configuration with `docker compose config`.
 
 - Only Alpha Vantage daily adjusted-independent OHLCV ingestion is supported.
 - Provider history and request frequency depend on the Alpha Vantage plan.
-- Authentication, authorization, streaming updates, and background scheduling are not implemented.
+- Authentication uses Clerk on the React dashboard (`Sign in` / `Sign up` / profile). Backend
+  authorization, streaming updates, and background scheduling are not implemented.
 - Synchronization is user-triggered and runs within the HTTP request.
 - The dashboard visualizes up to 500 stored daily records as an interactive candlestick and volume chart, with 1-month through all-history range controls.
 - News availability, depth, sentiment labels, and request frequency depend on Alpha Vantage.
