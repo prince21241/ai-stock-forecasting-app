@@ -12,13 +12,29 @@ function formatModelName(name: string): string {
 }
 
 function formatFeatureSet(featureSet?: string): string {
-  return featureSet === "with_sentiment" ? "with sentiment" : "price only";
+  if (featureSet === "with_sentiment") return "with sentiment";
+  if (featureSet === "with_context") return "with context";
+  if (featureSet === "with_sentiment_and_context") return "sentiment + context";
+  return "price only";
 }
 
 function horizonValue(horizon: HorizonForecast): string {
   if (horizon.horizon === "volatility") {
     return horizon.predicted_volatility_percent != null
       ? `${horizon.predicted_volatility_percent.toFixed(2)}%`
+      : "—";
+  }
+  if (horizon.horizon === "risk_adjusted") {
+    return horizon.predicted_value != null ? horizon.predicted_value.toFixed(3) : "—";
+  }
+  if (horizon.horizon === "threshold_hit") {
+    return horizon.probability_up_percent != null
+      ? `${horizon.probability_up_percent.toFixed(1)}%`
+      : "—";
+  }
+  if (horizon.horizon === "max_drawdown_5d") {
+    return horizon.predicted_value != null
+      ? `${horizon.predicted_value.toFixed(2)}%`
       : "—";
   }
   if (horizon.predicted_return_percent == null) return "—";

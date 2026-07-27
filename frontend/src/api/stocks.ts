@@ -1,4 +1,14 @@
-import type { ForecastHistoryResponse, ForecastResponse, HealthResponse, StockListResponse, StockNewsResponse, StockSyncResponse } from "../types/stock";
+import type {
+  ExperimentListResponse,
+  ForecastHistoryResponse,
+  ForecastResponse,
+  HealthResponse,
+  PortfolioSimResponse,
+  RankResponse,
+  StockListResponse,
+  StockNewsResponse,
+  StockSyncResponse,
+} from "../types/stock";
 import { normalizeForecast, normalizeForecastHistory } from "../utils/forecast";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "")
@@ -33,7 +43,7 @@ export function synchronizeStock(symbol: string): Promise<StockSyncResponse> {
 }
 
 export function loadStockData(symbol: string): Promise<StockListResponse> {
-  return request(`/stocks/${encodeURIComponent(symbol)}?limit=500&order=desc`);
+  return request(`/stocks/${encodeURIComponent(symbol)}?limit=2000&order=desc`);
 }
 
 export function trainForecast(symbol: string): Promise<ForecastResponse> {
@@ -50,4 +60,33 @@ export function loadForecastHistory(symbol: string): Promise<ForecastHistoryResp
 
 export function loadStockNews(symbol: string): Promise<StockNewsResponse> {
   return request(`/news/${encodeURIComponent(symbol)}?limit=10`);
+}
+
+export function rankForecasts(symbols: string[], retrain = false): Promise<RankResponse> {
+  return request("/forecasts/rank", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ symbols, retrain }),
+  });
+}
+
+export function simulatePortfolio(
+  symbols: string[],
+  transactionCostBps = 5,
+): Promise<PortfolioSimResponse> {
+  return request("/forecasts/portfolio", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      symbols,
+      transaction_cost_bps: transactionCostBps,
+      retrain: false,
+    }),
+  });
+}
+
+export function loadExperiments(limit = 20, symbol?: string): Promise<ExperimentListResponse> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (symbol) params.set("symbol", symbol);
+  return request(`/forecasts/experiments?${params.toString()}`);
 }

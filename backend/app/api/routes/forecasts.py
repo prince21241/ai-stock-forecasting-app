@@ -4,9 +4,20 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
+from app.repositories.experiment_repository import ExperimentRepository
 from app.repositories.forecast_repository import ForecastRepository
 from app.repositories.stock_repository import StockRepository
-from app.schemas.forecast import ForecastHistoryResponse, ForecastResponse
+from app.schemas.forecast import (
+    ExperimentListResponse,
+    ForecastHistoryResponse,
+    ForecastResponse,
+    PortfolioSimRequest,
+    PortfolioSimResponse,
+    RankRequest,
+    RankResponse,
+    RetrainRequest,
+    RetrainResponse,
+)
 from app.services.forecast_service import ForecastService, InsufficientForecastDataError
 
 router = APIRouter(prefix="/forecasts", tags=["forecasts"])
@@ -16,8 +27,51 @@ def service(request: Request, db: AsyncSession) -> ForecastService:
     return ForecastService(
         StockRepository(db),
         ForecastRepository(db),
-        request.app.state.news,
+        news_client=request.app.state.news,
+        context_client=getattr(request.app.state, "context", None),
+        experiment_repository=ExperimentRepository(db),
     )
+
+
+@router.post("/rank", response_model=RankResponse)
+async def rank_forecasts(
+    payload: RankRequest,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> RankResponse:
+    return await service(request, db).rank_symbols(payload.symbols, retrain=payload.retrain)
+
+
+@router.post("/retrain", response_model=RetrainResponse)
+async def retrain_forecasts(
+    payload: RetrainRequest,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> RetrainResponse:
+    return await service(request, db).retrain_symbols(payload.symbols)
+
+
+@router.post("/portfolio", response_model=PortfolioSimResponse)
+async def portfolio_simulation(
+    payload: PortfolioSimRequest,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> PortfolioSimResponse:
+    return await service(request, db).simulate_portfolio(
+        payload.symbols,
+        transaction_cost_bps=payload.transaction_cost_bps,
+        retrain=payload.retrain,
+    )
+
+
+@router.get("/experiments", response_model=ExperimentListResponse)
+async def list_experiments(
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    symbol: Annotated[str | None, Query()] = None,
+) -> ExperimentListResponse:
+    return await service(request, db).list_experiments(limit=limit, symbol=symbol)
 
 
 @router.post("/{symbol}/train", response_model=ForecastResponse)

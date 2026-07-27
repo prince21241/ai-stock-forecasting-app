@@ -5,7 +5,8 @@ export function SignalPanel({ forecast }: { forecast: ForecastResponse | null })
   const direction = forecast
     ? forecast.predicted_return_percent >= 0 ? "UP" : "DOWN"
     : "—";
-  const feature = forecast?.sentiment_features_used ? "+sentiment" : "price-only";
+  const topFeature = forecast?.feature_importance?.[0]?.name?.replaceAll("_", " ")
+    ?? (forecast?.sentiment_features_used ? "+sentiment" : "price-only");
 
   return (
     <section className="panel">
@@ -30,9 +31,14 @@ export function SignalPanel({ forecast }: { forecast: ForecastResponse | null })
           </div>
           <div>
             <dt>Top Feature</dt>
-            <dd className={forecast.sentiment_features_used ? "up" : undefined}>{feature}</dd>
+            <dd className="up">{topFeature}</dd>
           </div>
         </dl>
+      )}
+      {forecast?.drift?.available && (
+        <p className={`drift-note ${forecast.drift.drifted ? "warn" : "ok"}`}>
+          {forecast.drift.message}
+        </p>
       )}
     </section>
   );

@@ -5,7 +5,11 @@ from typing import Literal
 import numpy as np
 
 from app.schemas.news import NewsArticle
-from app.services.forecast_feature_names import PRICE_FEATURE_NAMES
+from app.services.context_features import ContextSeries, context_features_for_date, empty_context
+from app.services.forecast_feature_names import (
+    CONTEXT_FEATURE_NAMES,
+    PRICE_FEATURE_NAMES,
+)
 from app.services.sentiment_features import (
     SENTIMENT_FEATURE_COUNT,
     build_daily_sentiment,
@@ -13,7 +17,14 @@ from app.services.sentiment_features import (
 )
 
 PRICE_FEATURE_COUNT = len(PRICE_FEATURE_NAMES)
-TargetMode = Literal["return", "volatility"]
+CONTEXT_FEATURE_COUNT = len(CONTEXT_FEATURE_NAMES)
+TargetMode = Literal[
+    "return",
+    "volatility",
+    "risk_adjusted",
+    "threshold_hit",
+    "max_drawdown_5d",
+]
 
 
 @dataclass(frozen=True)
@@ -50,11 +61,39 @@ def _target_value(
     index: int,
     horizon_days: int,
     target_mode: TargetMode,
+    *,
+    threshold: float = 0.01,
 ) -> float:
     next_return = close[index + 1] / close[index] - 1
     if target_mode == "volatility":
         return abs(next_return)
+    if target_mode == "risk_adjusted":
+        window = close[max(0, index - 19) : index + 1]
+        returns = np.diff(window) / window[:-1]
+        vol = float(np.std(returns)) if len(returns) else 1e-6
+        return float(next_return / max(vol, 1e-6))
+    if target_mode == "threshold_hit":
+        forward = close[index + horizon_days] / close[index] - 1
+        return 1.0 if forward >= threshold else 0.0
+    if target_mode == "max_drawdown_5d":
+        future = close[index : index + 6]
+        if len(future) < 2:
+            return 0.0
+        peak = future[0]
+        max_dd = 0.0
+        for value in future[1:]:
+            peak = max(peak, value)
+            max_dd = min(max_dd, value / peak - 1.0)
+        return float(max_dd)
     return close[index + horizon_days] / close[index] - 1
+
+
+def _target_offset(horizon_days: int, target_mode: TargetMode) -> int:
+    if target_mode in {"volatility", "risk_adjusted"}:
+        return 1
+    if target_mode == "max_drawdown_5d":
+        return 5
+    return horizon_days
 
 
 def build_feature_set(
@@ -67,10 +106,13 @@ def build_feature_set(
     horizon_days: int = 1,
     target_mode: TargetMode = "return",
     include_sentiment: bool = False,
+    include_context: bool = False,
     articles: list[NewsArticle] | None = None,
+    context: ContextSeries | None = None,
 ) -> FeatureSet:
-    target_offset = 1 if target_mode == "volatility" else horizon_days
+    target_offset = _target_offset(horizon_days, target_mode)
     daily_sentiment = build_daily_sentiment(articles or []) if include_sentiment else {}
+    context_series = context or empty_context()
     rows: list[list[float]] = []
     targets: list[float] = []
     trading_dates: list[date] = []
@@ -78,6 +120,16 @@ def build_feature_set(
         row = _price_row(close, high, low, volume, index)
         if include_sentiment:
             row.extend(sentiment_features_for_date(record_dates[index], daily_sentiment))
+        if include_context:
+            row.extend(
+                context_features_for_date(
+                    record_dates[index],
+                    record_dates,
+                    index,
+                    close,
+                    context_series,
+                )
+            )
         rows.append(row)
         targets.append(_target_value(close, index, horizon_days, target_mode))
         trading_dates.append(record_dates[index])
@@ -96,7 +148,9 @@ def latest_feature_row(
     record_dates: list[date],
     *,
     include_sentiment: bool = False,
+    include_context: bool = False,
     articles: list[NewsArticle] | None = None,
+    context: ContextSeries | None = None,
 ) -> np.ndarray:
     extended_close = np.append(close, close[-1])
     extended_high = np.append(high, high[-1])
@@ -110,13 +164,20 @@ def latest_feature_row(
         extended_volume,
         extended_dates,
         include_sentiment=include_sentiment,
+        include_context=include_context,
         articles=articles,
+        context=context,
     )
     return dataset.values[-1]
 
 
-def feature_count(include_sentiment: bool) -> int:
-    return PRICE_FEATURE_COUNT + (SENTIMENT_FEATURE_COUNT if include_sentiment else 0)
+def feature_count(include_sentiment: bool, include_context: bool = False) -> int:
+    total = PRICE_FEATURE_COUNT
+    if include_sentiment:
+        total += SENTIMENT_FEATURE_COUNT
+    if include_context:
+        total += CONTEXT_FEATURE_COUNT
+    return total
 
 
 def minimum_training_rows(target_count: int, default: int = 60) -> int:

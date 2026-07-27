@@ -16,10 +16,17 @@ from app.utils.validation import normalize_symbol
 
 
 class AlphaVantageClient:
-    def __init__(self, api_key: str, base_url: str, timeout: float = 15.0) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str,
+        timeout: float = 15.0,
+        outputsize: str = "full",
+    ) -> None:
         self.api_key = api_key
         self.base_url = base_url
         self.timeout = timeout
+        self.outputsize = outputsize if outputsize in {"compact", "full"} else "full"
 
     async def fetch_daily(self, raw_symbol: str) -> list[StockPriceCreate]:
         symbol = normalize_symbol(raw_symbol)
@@ -32,6 +39,7 @@ class AlphaVantageClient:
                     params={
                         "function": "TIME_SERIES_DAILY",
                         "symbol": symbol,
+                        "outputsize": self.outputsize,
                         "apikey": self.api_key,
                     },
                 )

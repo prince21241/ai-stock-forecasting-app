@@ -5,36 +5,70 @@ from typing import Literal
 import numpy as np
 
 from app.core.exceptions import MissingAPIKeyError
+from app.repositories.experiment_repository import ExperimentRepository, experiment_to_read
 from app.repositories.forecast_repository import ForecastRepository, to_response
 from app.repositories.stock_repository import StockRepository
 from app.schemas.forecast import (
     BacktestEquityPoint,
     BacktestSummary,
     CalibrationSummary,
+    ConformalSummary,
+    DriftSummary,
+    ExperimentListResponse,
+    FeatureImportanceEntry,
     ForecastMetrics,
     ForecastResponse,
     HorizonForecast,
     ModelComparisonEntry,
+    PortfolioEquityPoint,
+    PortfolioSimResponse,
+    RankedSymbol,
+    RankResponse,
+    RegimeCalibrationEntry,
     RegimeSummary,
     ReliabilityBin,
+    RetrainResponse,
     SentimentComparison,
+    VolatilityModelSummary,
 )
+from app.services.alpha_vantage_context import AlphaVantageContextClient
 from app.services.alpha_vantage_news import AlphaVantageNewsClient
 from app.services.backtest_service import simulate_backtest
-from app.services.forecast_calibration import calibrate_walk_forward
+from app.services.conformal_service import conformal_prediction_interval
+from app.services.context_features import ContextSeries, empty_context
+from app.services.drift_service import assess_drift
+from app.services.feature_importance_service import (
+    importance_from_generic,
+    importance_from_lightgbm,
+    importance_from_ridge,
+)
+from app.services.forecast_calibration import calibrate_by_regime, calibrate_walk_forward
 from app.services.forecast_features import (
     FeatureSet,
+    TargetMode,
     build_feature_set,
+    feature_count,
     latest_feature_row,
     minimum_training_rows,
 )
 from app.services.forecast_models import DEFAULT_MODELS
+from app.services.forecast_models.advanced import (
+    EnsembleState,
+    RegimeConditionalRidgeModel,
+    RegimeModelBundle,
+)
 from app.services.forecast_models.base import (
     ForecastModel,
     WalkForwardResult,
     walk_forward_evaluate,
 )
+from app.services.forecast_models.ridge import RidgeModelState
+from app.services.portfolio_sim_service import (
+    align_walk_forward_regimes,
+    simulate_watchlist_portfolio,
+)
 from app.services.regime_service import RegimeResult, detect_regime
+from app.services.volatility_model_service import forecast_volatility
 from app.utils.validation import normalize_symbol
 
 MINIMUM_PRICES = 100
@@ -42,11 +76,21 @@ MINIMUM_TRAINING_ROWS = 60
 NEWS_FETCH_LIMIT = 200
 QUALIFIED_DIRECTIONAL_ACCURACY = 0.55
 
-HORIZON_CONFIG: tuple[tuple[str, str, int, Literal["return", "volatility"]], ...] = (
+FeatureSetLabel = Literal[
+    "price_only",
+    "with_sentiment",
+    "with_context",
+    "with_sentiment_and_context",
+]
+
+HORIZON_CONFIG: tuple[tuple[str, str, int, TargetMode], ...] = (
     ("1d", "Next trading day", 1, "return"),
     ("5d", "5 trading days", 5, "return"),
     ("20d", "20 trading days", 20, "return"),
     ("volatility", "Next-day volatility", 1, "volatility"),
+    ("risk_adjusted", "Risk-adjusted next-day return", 1, "risk_adjusted"),
+    ("threshold_hit", "Hit +1% in 5 days", 5, "threshold_hit"),
+    ("max_drawdown_5d", "Next 5d max drawdown", 5, "max_drawdown_5d"),
 )
 
 
@@ -59,6 +103,19 @@ class ModelEvaluation:
     model: ForecastModel
     evaluation: WalkForwardResult
     include_sentiment: bool
+    include_context: bool = False
+
+
+def _feature_set_label(
+    include_sentiment: bool, include_context: bool
+) -> FeatureSetLabel:
+    if include_sentiment and include_context:
+        return "with_sentiment_and_context"
+    if include_sentiment:
+        return "with_sentiment"
+    if include_context:
+        return "with_context"
+    return "price_only"
 
 
 def _signal_status(evaluation: WalkForwardResult) -> Literal["qualified", "no_signal"]:
@@ -128,10 +185,11 @@ def _comparison_entry(
     evaluation: WalkForwardResult,
     selected: bool,
     include_sentiment: bool,
+    include_context: bool,
 ) -> ModelComparisonEntry:
     return ModelComparisonEntry(
         model_name=model_name,
-        feature_set="with_sentiment" if include_sentiment else "price_only",
+        feature_set=_feature_set_label(include_sentiment, include_context),
         model_mae_percent=round(evaluation.model_mae * 100, 3),
         baseline_mae_percent=round(evaluation.baseline_mae * 100, 3),
         directional_accuracy_percent=round(evaluation.directional_accuracy * 100, 1),
@@ -146,6 +204,7 @@ def _evaluate_models(
     models: tuple[ForecastModel, ...],
     dataset: FeatureSet,
     include_sentiment: bool,
+    include_context: bool,
 ) -> list[ModelEvaluation]:
     training_rows = minimum_training_rows(len(dataset.targets), MINIMUM_TRAINING_ROWS)
     evaluations: list[ModelEvaluation] = []
@@ -155,7 +214,9 @@ def _evaluate_models(
         )
         if len(evaluation.actuals) == 0:
             continue
-        evaluations.append(ModelEvaluation(model, evaluation, include_sentiment))
+        evaluations.append(
+            ModelEvaluation(model, evaluation, include_sentiment, include_context)
+        )
     return evaluations
 
 
@@ -167,6 +228,7 @@ def _select_evaluation(evaluations: list[ModelEvaluation]) -> ModelEvaluation:
             -item.evaluation.directional_accuracy,
             item.model.name,
             0 if item.include_sentiment else 1,
+            0 if item.include_context else 1,
         ),
     )
 
@@ -178,22 +240,113 @@ def _build_sentiment_comparison(
     articles_available: bool,
 ) -> SentimentComparison:
     if not articles_available or price_only is None:
-        return SentimentComparison(available=False, selected_feature_set="price_only")
+        return SentimentComparison(
+            available=False,
+            selected_feature_set=_feature_set_label(
+                selected.include_sentiment, selected.include_context
+            ),
+        )
     price_mae = round(price_only.evaluation.model_mae * 100, 3)
     sentiment_mae = (
         round(with_sentiment.evaluation.model_mae * 100, 3) if with_sentiment else None
     )
     improves = sentiment_mae is not None and sentiment_mae < price_mae
-    selected_set: Literal["price_only", "with_sentiment"] = (
-        "with_sentiment" if selected.include_sentiment else "price_only"
-    )
     return SentimentComparison(
         available=True,
         price_only_mae_percent=price_mae,
         with_sentiment_mae_percent=sentiment_mae,
         sentiment_improves_mae=improves,
-        selected_feature_set=selected_set,
+        selected_feature_set=_feature_set_label(
+            selected.include_sentiment, selected.include_context
+        ),
     )
+
+
+def _feature_importance(
+    selected: ModelEvaluation,
+    fitted: object,
+) -> list[FeatureImportanceEntry]:
+    include_sentiment = selected.include_sentiment
+    include_context = selected.include_context
+    items = []
+    if isinstance(fitted, RidgeModelState):
+        items = importance_from_ridge(
+            fitted.coefficients, include_sentiment, include_context
+        )
+    elif isinstance(fitted, RegimeModelBundle):
+        items = importance_from_ridge(
+            fitted.fallback.coefficients, include_sentiment, include_context
+        )
+    elif isinstance(fitted, EnsembleState):
+        if isinstance(fitted.ridge_state, RidgeModelState):
+            items = importance_from_ridge(
+                fitted.ridge_state.coefficients, include_sentiment, include_context
+            )
+    elif hasattr(fitted, "feature_importances_"):
+        items = importance_from_lightgbm(
+            np.asarray(fitted.feature_importances_, dtype=float),
+            include_sentiment,
+            include_context,
+        )
+    else:
+        items = importance_from_generic(
+            np.ones(feature_count(include_sentiment, include_context)),
+            include_sentiment,
+            include_context,
+        )
+    return [
+        FeatureImportanceEntry(name=item.name, importance=item.importance, rank=item.rank)
+        for item in items
+    ]
+
+
+def _score_rank_candidate(forecast: ForecastResponse) -> tuple[float, str]:
+    if forecast.signal_status != "qualified":
+        return -1.0, "Not qualified by quality/regime gate"
+    score = (
+        forecast.probability_up_percent / 100.0
+        + max(forecast.predicted_return_percent, 0.0) / 100.0
+        + (0.1 if forecast.metrics.beats_baseline else 0.0)
+    )
+    if forecast.drift and forecast.drift.drifted:
+        score -= 0.25
+        return score, "Qualified but drifted versus prior run"
+    return score, "Qualified setup"
+
+
+def _context_available(context: ContextSeries) -> bool:
+    return bool(
+        context.spy_close
+        or context.qqq_close
+        or context.vix_close
+        or context.treasury_10y
+        or context.earnings_dates
+        or context.options_iv
+    )
+
+
+def _regime_calibration_entries(
+    evaluation: WalkForwardResult, close: np.ndarray
+) -> list[RegimeCalibrationEntry]:
+    labels = align_walk_forward_regimes(close, evaluation, detect_regime)
+    return [
+        RegimeCalibrationEntry(
+            regime=slice_entry.regime,
+            brier_score=slice_entry.brier_score,
+            sample_count=slice_entry.sample_count,
+            reliability_bins=[
+                ReliabilityBin(
+                    bin_start_percent=bin_entry.bin_start_percent,
+                    bin_end_percent=bin_entry.bin_end_percent,
+                    mean_predicted_percent=bin_entry.mean_predicted_percent,
+                    observed_frequency_percent=bin_entry.observed_frequency_percent,
+                    sample_count=bin_entry.sample_count,
+                )
+                for bin_entry in slice_entry.reliability_bins
+            ],
+        )
+        for slice_entry in calibrate_by_regime(evaluation, labels)
+    ]
 
 
 class ForecastService:
@@ -202,11 +355,15 @@ class ForecastService:
         stock_repository: StockRepository,
         forecast_repository: ForecastRepository,
         news_client: AlphaVantageNewsClient | None = None,
+        context_client: AlphaVantageContextClient | None = None,
+        experiment_repository: ExperimentRepository | None = None,
         models: tuple[ForecastModel, ...] = DEFAULT_MODELS,
     ) -> None:
         self.stock_repository = stock_repository
         self.forecast_repository = forecast_repository
         self.news_client = news_client
+        self.context_client = context_client
+        self.experiment_repository = experiment_repository
         self.models = models
 
     async def _load_news(self, symbol: str):
@@ -218,6 +375,32 @@ class ForecastService:
             return None, False
         return articles, bool(articles)
 
+    async def _close_map(self, symbol: str) -> dict[date, float]:
+        rows = await self.stock_repository.get_all_prices_by_symbol(symbol)
+        return {row.trading_date: float(row.close_price) for row in rows}
+
+    async def _load_context(self, symbol: str) -> ContextSeries:
+        spy = await self._close_map("SPY")
+        qqq = await self._close_map("QQQ")
+        vix = await self._close_map("VIX")
+        treasury: dict[date, float] = {}
+        earnings: tuple[date, ...] = ()
+        if self.context_client is not None:
+            try:
+                treasury_rows = await self.context_client.fetch_treasury_10y()
+                treasury = {
+                    row.trading_date: float(row.close_price) for row in treasury_rows
+                }
+            except Exception:
+                treasury = {}
+            try:
+                events = await self.context_client.fetch_earnings_dates(symbol)
+                earnings = tuple(event.report_date for event in events)
+            except Exception:
+                earnings = ()
+        # Options IV is not reliably free from Alpha Vantage; keep a zero proxy slot.
+        return ContextSeries(spy, qqq, vix, treasury, earnings, {})
+
     def _evaluate_horizon(
         self,
         close: np.ndarray,
@@ -226,12 +409,14 @@ class ForecastService:
         volume: np.ndarray,
         record_dates: list[date],
         articles,
+        context: ContextSeries,
         horizon_key: str,
         label: str,
         horizon_days: int,
-        target_mode: Literal["return", "volatility"],
+        target_mode: TargetMode,
         selected_model: ForecastModel,
         include_sentiment: bool,
+        include_context: bool,
         latest_close: float,
     ) -> HorizonForecast:
         dataset = build_feature_set(
@@ -243,7 +428,9 @@ class ForecastService:
             horizon_days=horizon_days,
             target_mode=target_mode,
             include_sentiment=include_sentiment,
+            include_context=include_context,
             articles=articles,
+            context=context,
         )
         training_rows = minimum_training_rows(len(dataset.targets), MINIMUM_TRAINING_ROWS)
         evaluation = walk_forward_evaluate(
@@ -254,7 +441,7 @@ class ForecastService:
         )
         if len(evaluation.actuals) == 0:
             return HorizonForecast(
-                horizon=horizon_key,
+                horizon=horizon_key,  # type: ignore[arg-type]
                 label=label,
                 signal_status="insufficient_data",
             )
@@ -267,12 +454,14 @@ class ForecastService:
             volume,
             record_dates,
             include_sentiment=include_sentiment,
+            include_context=include_context,
             articles=articles,
+            context=context,
         )
         predicted_value = selected_model.predict(final_model, latest_row)
         calibration = None
         probability_up = None
-        if target_mode == "return":
+        if target_mode in {"return", "risk_adjusted", "threshold_hit"}:
             calibration = calibrate_walk_forward(evaluation, predicted_value)
             probability_up = calibration.probability_up_percent
 
@@ -282,22 +471,71 @@ class ForecastService:
         )
         if target_mode == "volatility":
             return HorizonForecast(
-                horizon=horizon_key,
+                horizon=horizon_key,  # type: ignore[arg-type]
                 label=label,
                 predicted_volatility_percent=round(predicted_value * 100, 3),
+                signal_status=_signal_status(evaluation),
+                metrics=metrics,
+            )
+        if target_mode == "risk_adjusted":
+            return HorizonForecast(
+                horizon=horizon_key,  # type: ignore[arg-type]
+                label=label,
+                predicted_value=round(float(predicted_value), 4),
+                probability_up_percent=probability_up,
+                signal_status=_signal_status(evaluation),
+                metrics=metrics,
+            )
+        if target_mode == "threshold_hit":
+            return HorizonForecast(
+                horizon=horizon_key,  # type: ignore[arg-type]
+                label=label,
+                predicted_value=round(float(predicted_value), 4),
+                probability_up_percent=probability_up,
+                signal_status=_signal_status(evaluation),
+                metrics=metrics,
+            )
+        if target_mode == "max_drawdown_5d":
+            return HorizonForecast(
+                horizon=horizon_key,  # type: ignore[arg-type]
+                label=label,
+                predicted_value=round(float(predicted_value) * 100, 3),
                 signal_status=_signal_status(evaluation),
                 metrics=metrics,
             )
 
         predicted_price = latest_close * (1 + predicted_value)
         return HorizonForecast(
-            horizon=horizon_key,
+            horizon=horizon_key,  # type: ignore[arg-type]
             label=label,
             predicted_return_percent=round(predicted_value * 100, 3),
             predicted_price=round(float(predicted_price), 4),
             probability_up_percent=probability_up,
             signal_status=_signal_status(evaluation),
             metrics=metrics,
+        )
+
+    async def _log_experiment(self, forecast: ForecastResponse) -> None:
+        if self.experiment_repository is None:
+            return
+        await self.experiment_repository.save(
+            symbol=forecast.symbol,
+            model_name=forecast.model_name,
+            model_version=forecast.model_version,
+            params={
+                "sentiment_features_used": forecast.sentiment_features_used,
+                "context_features_used": forecast.context_features_used,
+                "training_observations": forecast.training_observations,
+                "horizons": [item.horizon for item in forecast.horizons],
+            },
+            model_mae_percent=forecast.metrics.model_mae_percent,
+            baseline_mae_percent=forecast.metrics.baseline_mae_percent,
+            directional_accuracy_percent=forecast.metrics.directional_accuracy_percent,
+            brier_score=forecast.metrics.brier_score,
+            strategy_sharpe=(
+                forecast.backtest.strategy_sharpe if forecast.backtest else None
+            ),
+            signal_status=forecast.signal_status,
         )
 
     async def train_and_forecast(self, raw_symbol: str) -> ForecastResponse:
@@ -310,40 +548,53 @@ class ForecastService:
             )
             raise InsufficientForecastDataError(message)
 
+        previous = await self.forecast_repository.get_latest(symbol)
+        previous_response = to_response(previous) if previous else None
+
         articles, articles_available = await self._load_news(symbol)
+        context = await self._load_context(symbol)
+        use_context = _context_available(context)
+        if not use_context:
+            context = empty_context()
+
         record_dates = [row.trading_date for row in records]
         close = np.asarray([float(row.close_price) for row in records])
         high = np.asarray([float(row.high_price) for row in records])
         low = np.asarray([float(row.low_price) for row in records])
         volume = np.asarray([float(row.volume) for row in records])
 
-        price_only_dataset = build_feature_set(
-            close, high, low, volume, record_dates, include_sentiment=False
-        )
-        price_only_evaluations = _evaluate_models(
-            self.models, price_only_dataset, include_sentiment=False
-        )
-        if not price_only_evaluations:
-            raise InsufficientForecastDataError(
-                "Not enough observations for walk-forward validation."
-            )
-
-        with_sentiment_evaluations: list[ModelEvaluation] = []
+        models = (*self.models, RegimeConditionalRidgeModel(close=close))
+        feature_variants = [(False, False)]
         if articles_available:
-            sentiment_dataset = build_feature_set(
+            feature_variants.append((True, False))
+        if use_context:
+            feature_variants.append((False, True))
+        if articles_available and use_context:
+            feature_variants.append((True, True))
+
+        all_evaluations: list[ModelEvaluation] = []
+        for include_sentiment, include_context in feature_variants:
+            dataset = build_feature_set(
                 close,
                 high,
                 low,
                 volume,
                 record_dates,
-                include_sentiment=True,
-                articles=articles,
+                include_sentiment=include_sentiment,
+                include_context=include_context,
+                articles=articles if include_sentiment else None,
+                context=context if include_context else None,
             )
-            with_sentiment_evaluations = _evaluate_models(
-                self.models, sentiment_dataset, include_sentiment=True
+            all_evaluations.extend(
+                _evaluate_models(
+                    models, dataset, include_sentiment, include_context
+                )
+            )
+        if not all_evaluations:
+            raise InsufficientForecastDataError(
+                "Not enough observations for walk-forward validation."
             )
 
-        all_evaluations = price_only_evaluations + with_sentiment_evaluations
         selected = _select_evaluation(all_evaluations)
         selected_dataset = build_feature_set(
             close,
@@ -352,19 +603,33 @@ class ForecastService:
             volume,
             record_dates,
             include_sentiment=selected.include_sentiment,
+            include_context=selected.include_context,
             articles=articles if selected.include_sentiment else None,
+            context=context if selected.include_context else None,
         )
 
-        price_only_best = min(
-            price_only_evaluations,
-            key=lambda item: (item.evaluation.model_mae, item.model.name),
+        price_only_candidates = [
+            item
+            for item in all_evaluations
+            if not item.include_sentiment and not item.include_context
+        ]
+        sentiment_candidates = [
+            item for item in all_evaluations if item.include_sentiment and not item.include_context
+        ]
+        price_only_best = (
+            min(
+                price_only_candidates,
+                key=lambda item: (item.evaluation.model_mae, item.model.name),
+            )
+            if price_only_candidates
+            else None
         )
         with_sentiment_best = (
             min(
-                with_sentiment_evaluations,
+                sentiment_candidates,
                 key=lambda item: (item.evaluation.model_mae, item.model.name),
             )
-            if with_sentiment_evaluations
+            if sentiment_candidates
             else None
         )
 
@@ -373,8 +638,10 @@ class ForecastService:
                 item.model.name,
                 item.evaluation,
                 selected=item.model.name == selected.model.name
-                and item.include_sentiment == selected.include_sentiment,
+                and item.include_sentiment == selected.include_sentiment
+                and item.include_context == selected.include_context,
                 include_sentiment=item.include_sentiment,
+                include_context=item.include_context,
             )
             for item in all_evaluations
         ]
@@ -393,15 +660,17 @@ class ForecastService:
             volume,
             record_dates,
             include_sentiment=selected.include_sentiment,
+            include_context=selected.include_context,
             articles=articles if selected.include_sentiment else None,
+            context=context if selected.include_context else None,
         )
         predicted_return = selected.model.predict(final_model, latest_row)
         calibration = calibrate_walk_forward(selected.evaluation, predicted_return)
-        errors = selected.evaluation.errors
-        interval = float(np.quantile(np.abs(errors), 0.9))
         latest_close = float(close[-1])
-        low_price = latest_close * (1 + predicted_return - interval)
-        high_price = latest_close * (1 + predicted_return + interval)
+        conformal = conformal_prediction_interval(
+            selected.evaluation, predicted_return, latest_close
+        )
+        vol_model = forecast_volatility(close)
 
         horizons = [
             self._evaluate_horizon(
@@ -411,15 +680,31 @@ class ForecastService:
                 volume,
                 record_dates,
                 articles if selected.include_sentiment else None,
+                context if selected.include_context else empty_context(),
                 horizon_key,
                 label,
                 horizon_days,
                 target_mode,
                 selected.model,
                 selected.include_sentiment,
+                selected.include_context,
                 latest_close,
             )
             for horizon_key, label, horizon_days, target_mode in HORIZON_CONFIG
+        ]
+        horizons = [
+            (
+                HorizonForecast(
+                    horizon=horizon.horizon,
+                    label=horizon.label,
+                    predicted_volatility_percent=vol_model.forecast_volatility_percent,
+                    signal_status=horizon.signal_status,
+                    metrics=horizon.metrics,
+                )
+                if horizon.horizon == "volatility"
+                else horizon
+            )
+            for horizon in horizons
         ]
 
         now = datetime.now(UTC)
@@ -427,20 +712,45 @@ class ForecastService:
         signal_status = _apply_regime_gate(selected.evaluation, regime)
         model_qualified = signal_status == "qualified"
         backtest = _backtest_summary(selected.evaluation, model_qualified=model_qualified)
+        metrics = _metrics_from_evaluation(
+            selected.evaluation, brier_score=calibration.brier_score
+        )
+        drift = assess_drift(
+            current_mae_percent=metrics.model_mae_percent,
+            current_brier=calibration.brier_score,
+            current_directional_accuracy_percent=metrics.directional_accuracy_percent,
+            previous_mae_percent=(
+                previous_response.metrics.model_mae_percent if previous_response else None
+            ),
+            previous_brier=(
+                previous_response.metrics.brier_score if previous_response else None
+            ),
+            previous_directional_accuracy_percent=(
+                previous_response.metrics.directional_accuracy_percent
+                if previous_response
+                else None
+            ),
+        )
+        if drift.drifted and signal_status == "qualified":
+            signal_status = "no_signal"
+            model_qualified = False
+            backtest = _backtest_summary(selected.evaluation, model_qualified=False)
+
         forecast = ForecastResponse(
             symbol=symbol,
             as_of_date=records[-1].trading_date,
             latest_close=round(latest_close, 4),
             predicted_return_percent=round(predicted_return * 100, 3),
             predicted_price=round(latest_close * (1 + predicted_return), 4),
-            price_range_low=round(max(float(low_price), 0.0001), 4),
-            price_range_high=round(float(high_price), 4),
+            price_range_low=conformal.price_range_low,
+            price_range_high=conformal.price_range_high,
             probability_up_percent=calibration.probability_up_percent,
             training_observations=len(selected_dataset.targets),
             model_name=selected.model.name,
             model_version=f"{symbol}-{records[-1].trading_date.isoformat()}-{len(records)}",
             trained_at=now,
             sentiment_features_used=selected.include_sentiment,
+            context_features_used=selected.include_context,
             sentiment_comparison=sentiment_comparison,
             model_comparison=comparison,
             calibration=CalibrationSummary(
@@ -460,12 +770,183 @@ class ForecastService:
             horizons=horizons,
             regime=_regime_summary(regime),
             backtest=backtest,
-            signal_status=signal_status,
-            metrics=_metrics_from_evaluation(
-                selected.evaluation, brier_score=calibration.brier_score
+            feature_importance=_feature_importance(selected, final_model),
+            conformal=ConformalSummary(
+                method=conformal.method,
+                confidence_level=conformal.confidence_level,
+                residual_quantile=round(conformal.residual_quantile * 100, 3),
+                predicted_return_low_percent=round(
+                    conformal.predicted_return_low * 100, 3
+                ),
+                predicted_return_high_percent=round(
+                    conformal.predicted_return_high * 100, 3
+                ),
             ),
+            volatility_model=VolatilityModelSummary(
+                method=vol_model.method,
+                ewma_volatility_percent=vol_model.ewma_volatility_percent,
+                realized_volatility_percent=vol_model.realized_volatility_percent,
+                forecast_volatility_percent=vol_model.forecast_volatility_percent,
+                risk_scalar=vol_model.risk_scalar,
+            ),
+            drift=DriftSummary(
+                available=drift.available,
+                drifted=drift.drifted,
+                mae_delta_percent=drift.mae_delta_percent,
+                brier_delta=drift.brier_delta,
+                directional_accuracy_delta_percent=drift.directional_accuracy_delta_percent,
+                message=drift.message,
+            ),
+            regime_calibration=_regime_calibration_entries(selected.evaluation, close),
+            signal_status=signal_status,
+            metrics=metrics,
         )
-        return to_response(await self.forecast_repository.save(forecast))
+        saved = to_response(await self.forecast_repository.save(forecast))
+        await self._log_experiment(saved)
+        return saved
+
+    async def simulate_portfolio(
+        self,
+        symbols: list[str],
+        *,
+        transaction_cost_bps: float = 5.0,
+        retrain: bool = False,
+    ) -> PortfolioSimResponse:
+        symbol_returns: dict[str, np.ndarray] = {}
+        symbol_signals: dict[str, np.ndarray] = {}
+        used: list[str] = []
+        for raw in symbols:
+            symbol = normalize_symbol(raw)
+            try:
+                if retrain:
+                    await self.train_and_forecast(symbol)
+                records = await self.stock_repository.get_all_prices_by_symbol(symbol)
+                if len(records) < MINIMUM_PRICES:
+                    continue
+                close = np.asarray([float(row.close_price) for row in records])
+                high = np.asarray([float(row.high_price) for row in records])
+                low = np.asarray([float(row.low_price) for row in records])
+                volume = np.asarray([float(row.volume) for row in records])
+                dates = [row.trading_date for row in records]
+                dataset = build_feature_set(close, high, low, volume, dates)
+                training_rows = minimum_training_rows(
+                    len(dataset.targets), MINIMUM_TRAINING_ROWS
+                )
+                model = self.models[0]
+                evaluation = walk_forward_evaluate(
+                    model, dataset.values, dataset.targets, training_rows
+                )
+                if len(evaluation.actuals) == 0:
+                    continue
+                symbol_returns[symbol] = np.asarray(evaluation.actuals, dtype=float)
+                symbol_signals[symbol] = np.asarray(evaluation.predictions, dtype=float)
+                used.append(symbol)
+            except InsufficientForecastDataError:
+                continue
+
+        result = simulate_watchlist_portfolio(
+            symbol_returns,
+            symbol_signals,
+            transaction_cost_bps=transaction_cost_bps,
+        )
+        return PortfolioSimResponse(
+            final_return_percent=result.final_return_percent,
+            max_drawdown_percent=result.max_drawdown_percent,
+            sharpe=result.sharpe,
+            turnover=result.turnover,
+            trade_count=result.trade_count,
+            cost_drag_percent=result.cost_drag_percent,
+            equity_curve=[
+                PortfolioEquityPoint(
+                    step=point.step,
+                    equity_percent=point.equity_percent,
+                    cash_weight=point.cash_weight,
+                    invested_weight=point.invested_weight,
+                )
+                for point in result.equity_curve
+            ],
+            symbols_used=used,
+        )
+
+    async def list_experiments(
+        self, limit: int = 50, symbol: str | None = None
+    ) -> ExperimentListResponse:
+        if self.experiment_repository is None:
+            return ExperimentListResponse(count=0, data=[])
+        runs = await self.experiment_repository.list_recent(
+            limit=limit,
+            symbol=normalize_symbol(symbol) if symbol else None,
+        )
+        data = [experiment_to_read(run) for run in runs]
+        return ExperimentListResponse(count=len(data), data=data)
+
+    async def rank_symbols(self, symbols: list[str], *, retrain: bool = False) -> RankResponse:
+        ranked: list[RankedSymbol] = []
+        for raw in symbols:
+            symbol = normalize_symbol(raw)
+            try:
+                forecast = (
+                    await self.train_and_forecast(symbol)
+                    if retrain
+                    else await self.get_latest(symbol)
+                )
+            except InsufficientForecastDataError as exc:
+                ranked.append(
+                    RankedSymbol(
+                        symbol=symbol,
+                        rank=0,
+                        score=-999.0,
+                        signal_status="unavailable",
+                        reason=str(exc),
+                    )
+                )
+                continue
+            if forecast is None:
+                ranked.append(
+                    RankedSymbol(
+                        symbol=symbol,
+                        rank=0,
+                        score=-999.0,
+                        signal_status="unavailable",
+                        reason="No stored forecast; sync/train first or set retrain=true.",
+                    )
+                )
+                continue
+            score, reason = _score_rank_candidate(forecast)
+            ranked.append(
+                RankedSymbol(
+                    symbol=symbol,
+                    rank=0,
+                    score=round(score, 4),
+                    signal_status=forecast.signal_status,
+                    predicted_return_percent=forecast.predicted_return_percent,
+                    probability_up_percent=forecast.probability_up_percent,
+                    model_name=forecast.model_name,
+                    regime=forecast.regime.regime if forecast.regime else None,
+                    drifted=forecast.drift.drifted if forecast.drift else None,
+                    reason=reason,
+                )
+            )
+        ranked.sort(key=lambda item: item.score, reverse=True)
+        data = [
+            item.model_copy(update={"rank": index + 1})
+            for index, item in enumerate(ranked)
+        ]
+        return RankResponse(count=len(data), retrain=retrain, data=data)
+
+    async def retrain_symbols(self, symbols: list[str]) -> RetrainResponse:
+        forecasts: list[ForecastResponse] = []
+        for raw in symbols:
+            try:
+                forecasts.append(await self.train_and_forecast(raw))
+            except InsufficientForecastDataError:
+                continue
+        drifted_count = sum(1 for item in forecasts if item.drift and item.drift.drifted)
+        return RetrainResponse(
+            count=len(forecasts),
+            drifted_count=drifted_count,
+            data=forecasts,
+        )
 
     async def get_latest(self, raw_symbol: str) -> ForecastResponse | None:
         run = await self.forecast_repository.get_latest(normalize_symbol(raw_symbol))

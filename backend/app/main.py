@@ -18,6 +18,7 @@ from app.core.exceptions import (
 from app.core.logging import configure_logging
 from app.db.session import engine
 from app.services.alpha_vantage import AlphaVantageClient
+from app.services.alpha_vantage_context import AlphaVantageContextClient
 from app.services.alpha_vantage_news import AlphaVantageNewsClient
 from app.services.cache_service import CacheService
 
@@ -53,8 +54,14 @@ async def lifespan(app: FastAPI):
         settings.alpha_vantage_api_key,
         settings.alpha_vantage_base_url,
         settings.alpha_vantage_timeout_seconds,
+        settings.alpha_vantage_outputsize,
     )
     app.state.news = AlphaVantageNewsClient(
+        settings.alpha_vantage_api_key,
+        settings.alpha_vantage_base_url,
+        settings.alpha_vantage_timeout_seconds,
+    )
+    app.state.context = AlphaVantageContextClient(
         settings.alpha_vantage_api_key,
         settings.alpha_vantage_base_url,
         settings.alpha_vantage_timeout_seconds,
@@ -66,8 +73,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title=settings.app_name,
-    description="Stock data foundation with an experimental Phase 2 forecast.",
-    version="0.2.0",
+    description="Stock data foundation with experimental Phase 3 forecasting and evaluation.",
+    version="0.3.0",
     lifespan=lifespan,
 )
 if settings.debug:

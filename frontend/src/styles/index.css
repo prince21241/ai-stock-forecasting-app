@@ -330,7 +330,7 @@ a { color: var(--teal); text-decoration: none; }
   gap: 14px;
 }
 .ops-bottom {
-  grid-template-columns: 1.2fr .8fr;
+  grid-template-columns: 1.1fr 1fr .8fr;
 }
 
 .panel {
@@ -510,6 +510,79 @@ a { color: var(--teal); text-decoration: none; }
   color: var(--muted);
   font-size: 12px;
 }
+.panel-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.panel-actions button {
+  border: 1px solid var(--line);
+  background: #f8fafc;
+  color: var(--ink);
+  border-radius: 10px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.panel-actions button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.evaluation-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  margin-bottom: 12px;
+}
+.evaluation-metrics p {
+  margin: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+.evaluation-metrics span { color: var(--muted); }
+.evaluation-metrics strong { font-family: Sora, sans-serif; }
+.evaluation-note {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 12px;
+}
+.drift-note {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.drift-note.ok { background: #ecfdf5; color: #065f46; }
+.drift-note.warn { background: #fffbeb; color: #92400e; }
+.importance-list { display: grid; gap: 8px; }
+.importance-list > div {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr 40px;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+}
+.importance-track {
+  height: 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  overflow: hidden;
+}
+.importance-track > div {
+  height: 100%;
+  background: var(--teal);
+}
+.importance-list em { font-style: normal; font-weight: 700; color: var(--muted); text-align: right; }
+.explain-meta p {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.ranking-panel .symbol-cell { color: var(--teal); font-weight: 700; }
 
 .news-list {
   list-style: none;

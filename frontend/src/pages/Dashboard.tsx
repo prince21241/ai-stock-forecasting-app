@@ -1,17 +1,23 @@
-import { useEffect, useState } from "react";
+﻿import { useEffect, useState } from "react";
 import {
+  loadExperiments,
   loadForecastHistory,
   loadStockData,
   loadStockNews,
+  rankForecasts,
+  simulatePortfolio,
   synchronizeStock,
   trainForecast,
 } from "../api/stocks";
 import { ErrorMessage } from "../components/ErrorMessage";
+import { EvaluationPanel } from "../components/EvaluationPanel";
+import { ExplainPanel } from "../components/ExplainPanel";
 import { ForecastLab } from "../components/ForecastLab";
 import { Header } from "../components/Header";
 import { HorizonsPanel } from "../components/HorizonsPanel";
 import { LoadingState } from "../components/LoadingState";
 import { MetricCards } from "../components/MetricCards";
+import { RankingPanel } from "../components/RankingPanel";
 import { SignalPanel } from "../components/SignalPanel";
 import { StatusBar } from "../components/StatusBar";
 import { StockChart } from "../components/StockChart";
@@ -19,7 +25,14 @@ import { StockNews } from "../components/StockNews";
 import { StockToolbar } from "../components/StockToolbar";
 import { WatchlistPanel, type WatchlistQuote } from "../components/WatchlistPanel";
 import { useWatchlist } from "../hooks/useWatchlist";
-import type { ForecastResponse, NewsArticle, StockListResponse } from "../types/stock";
+import type {
+  ExperimentRun,
+  ForecastResponse,
+  NewsArticle,
+  PortfolioSimResponse,
+  RankedSymbol,
+  StockListResponse,
+} from "../types/stock";
 import { dailyChangePercent } from "../utils/market";
 
 export function Dashboard() {
@@ -34,6 +47,9 @@ export function Dashboard() {
   const [newsError, setNewsError] = useState("");
   const [lastSyncAt, setLastSyncAt] = useState<Date | null>(null);
   const [quotes, setQuotes] = useState<Record<string, WatchlistQuote>>({});
+  const [ranking, setRanking] = useState<RankedSymbol[]>([]);
+  const [portfolio, setPortfolio] = useState<PortfolioSimResponse | null>(null);
+  const [experiments, setExperiments] = useState<ExperimentRun[]>([]);
   const { favorites, isFavorite, toggleFavorite } = useWatchlist();
 
   function rememberQuote(data: StockListResponse) {
@@ -126,9 +142,62 @@ export function Dashboard() {
     try {
       const data = await trainForecast(symbol.trim());
       setForecast(data);
+      const experimentResponse = await loadExperiments(20);
+      setExperiments(experimentResponse.data);
       setSuccess(`${data.symbol} forecast trained and walk-forward evaluated.`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to train forecast.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function runRanking() {
+    if (!favorites.length) {
+      setError("Add favorites to the watchlist before ranking.");
+      return;
+    }
+    setLoading(true);
+    setError("");
+    setSuccess("");
+    try {
+      const response = await rankForecasts(favorites, false);
+      setRanking(response.data);
+      setSuccess(`Ranked ${response.count} watchlist symbols.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to rank watchlist.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function runPortfolio() {
+    const symbols = favorites.length ? favorites : [symbol.trim()];
+    setLoading(true);
+    setError("");
+    setSuccess("");
+    try {
+      const response = await simulatePortfolio(symbols);
+      setPortfolio(response);
+      setSuccess(
+        `Portfolio sim on ${response.symbols_used.length} symbols · Sharpe ${response.sharpe.toFixed(2)}.`,
+      );
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to simulate portfolio.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function refreshExperiments() {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await loadExperiments(20);
+      setExperiments(response.data);
+      setSuccess(`Loaded ${response.count} experiment runs.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to load experiments.");
     } finally {
       setLoading(false);
     }
@@ -189,11 +258,25 @@ export function Dashboard() {
             />
             <SignalPanel forecast={forecast} />
             <HorizonsPanel forecast={forecast} />
+            <ExplainPanel forecast={forecast} />
+            <RankingPanel
+              rows={ranking}
+              loading={loading}
+              onRank={() => void runRanking()}
+              onSelect={(next) => void selectSymbol(next)}
+            />
           </aside>
         </div>
 
         <div className="ops-bottom">
           <ForecastLab forecast={forecast} />
+          <EvaluationPanel
+            portfolio={portfolio}
+            experiments={experiments}
+            loading={loading}
+            onSimulate={() => void runPortfolio()}
+            onRefreshExperiments={() => void refreshExperiments()}
+          />
           <StockNews
             symbol={activeSymbol}
             articles={news}
@@ -204,7 +287,7 @@ export function Dashboard() {
       </main>
       <footer className="ops-footer">
         <p>For educational and research use only. This application does not provide financial advice.</p>
-        <span>Stock Agent Ops · Phase 2 complete</span>
+        <span>Stock Agent Ops · Phase 3 experimental ML</span>
       </footer>
     </div>
   );

@@ -7,12 +7,17 @@ from app.db.models.forecast_run import ForecastRun
 from app.schemas.forecast import (
     BacktestSummary,
     CalibrationSummary,
+    ConformalSummary,
+    DriftSummary,
+    FeatureImportanceEntry,
     ForecastMetrics,
     ForecastResponse,
     HorizonForecast,
     ModelComparisonEntry,
+    RegimeCalibrationEntry,
     RegimeSummary,
     SentimentComparison,
+    VolatilityModelSummary,
 )
 
 
@@ -22,8 +27,10 @@ def to_response(run: ForecastRun) -> ForecastResponse:
         for entry in json.loads(run.model_comparison_json or "[]")
     ]
     sentiment_raw = json.loads(run.sentiment_comparison_json or "{}")
+    if not isinstance(sentiment_raw, dict):
+        sentiment_raw = {}
     if "available" not in sentiment_raw:
-        sentiment_raw = {"available": False}
+        sentiment_raw = {"available": False, **sentiment_raw}
     sentiment_comparison = SentimentComparison.model_validate(sentiment_raw)
     calibration = (
         CalibrationSummary.model_validate(json.loads(run.calibration_json))
@@ -44,6 +51,29 @@ def to_response(run: ForecastRun) -> ForecastResponse:
         if run.backtest_json
         else None
     )
+    feature_importance = [
+        FeatureImportanceEntry.model_validate(entry)
+        for entry in json.loads(getattr(run, "feature_importance_json", None) or "[]")
+    ]
+    conformal = (
+        ConformalSummary.model_validate(json.loads(run.conformal_json))
+        if getattr(run, "conformal_json", None)
+        else None
+    )
+    volatility_model = (
+        VolatilityModelSummary.model_validate(json.loads(run.volatility_model_json))
+        if getattr(run, "volatility_model_json", None)
+        else None
+    )
+    drift = (
+        DriftSummary.model_validate(json.loads(run.drift_json))
+        if getattr(run, "drift_json", None)
+        else None
+    )
+    regime_calibration = [
+        RegimeCalibrationEntry.model_validate(entry)
+        for entry in json.loads(getattr(run, "regime_calibration_json", None) or "[]")
+    ]
     return ForecastResponse(
         id=run.id,
         symbol=run.symbol,
@@ -59,12 +89,18 @@ def to_response(run: ForecastRun) -> ForecastResponse:
         model_version=run.model_version,
         trained_at=run.trained_at,
         sentiment_features_used=run.sentiment_features_used,
+        context_features_used=bool(getattr(run, "context_features_used", False)),
         sentiment_comparison=sentiment_comparison,
         model_comparison=comparison,
         calibration=calibration,
         horizons=horizons,
         regime=regime,
         backtest=backtest,
+        feature_importance=feature_importance,
+        conformal=conformal,
+        volatility_model=volatility_model,
+        drift=drift,
+        regime_calibration=regime_calibration,
         signal_status=run.signal_status,
         metrics=ForecastMetrics(
             model_mae_percent=run.model_mae_percent,
@@ -95,6 +131,11 @@ class ForecastRepository:
                 "horizons",
                 "regime",
                 "backtest",
+                "feature_importance",
+                "conformal",
+                "volatility_model",
+                "drift",
+                "regime_calibration",
             }
         )
         values.update(forecast.metrics.model_dump(exclude={"brier_score"}))
@@ -119,6 +160,25 @@ class ForecastRepository:
             json.dumps(forecast.backtest.model_dump(mode="json"))
             if forecast.backtest
             else None
+        )
+        values["feature_importance_json"] = json.dumps(
+            [entry.model_dump(mode="json") for entry in forecast.feature_importance]
+        )
+        values["conformal_json"] = (
+            json.dumps(forecast.conformal.model_dump(mode="json"))
+            if forecast.conformal
+            else None
+        )
+        values["volatility_model_json"] = (
+            json.dumps(forecast.volatility_model.model_dump(mode="json"))
+            if forecast.volatility_model
+            else None
+        )
+        values["drift_json"] = (
+            json.dumps(forecast.drift.model_dump(mode="json")) if forecast.drift else None
+        )
+        values["regime_calibration_json"] = json.dumps(
+            [entry.model_dump(mode="json") for entry in forecast.regime_calibration]
         )
         run = ForecastRun(**values)
         self.session.add(run)

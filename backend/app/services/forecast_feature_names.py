@@ -18,9 +18,25 @@ SENTIMENT_FEATURE_NAMES: tuple[str, ...] = (
     "relevance_7d",
 )
 
+CONTEXT_FEATURE_NAMES: tuple[str, ...] = (
+    "spy_rel_5d",
+    "spy_rel_20d",
+    "qqq_rel_5d",
+    "vix_level",
+    "vix_change_5d",
+    "treasury_10y_change_20d",
+    "days_to_earnings",
+    "options_iv_proxy",
+)
 
-def feature_names(include_sentiment: bool) -> list[str]:
+
+def feature_names(
+    include_sentiment: bool,
+    include_context: bool = False,
+) -> list[str]:
     names = list(PRICE_FEATURE_NAMES)
     if include_sentiment:
         names.extend(SENTIMENT_FEATURE_NAMES)
+    if include_context:
+        names.extend(CONTEXT_FEATURE_NAMES)
     return names

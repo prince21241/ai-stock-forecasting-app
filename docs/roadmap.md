@@ -25,15 +25,36 @@
 - Walk-forward long/flat strategy backtest versus buy-and-hold (Sharpe, drawdown, hit rate, equity curve)
 - Latest ticker-specific news and provider sentiment with graceful failure and Redis caching
 
-The model requires at least 100 stored daily records, matching Alpha Vantage's compact daily feed.
-It is an educational experiment, is not
+The model requires at least 100 stored daily records. Prefer full-history sync so walk-forward
+windows are longer than Alpha Vantage's compact feed. It is an educational experiment, is not
 automatically retrained, and does not provide investment advice or guaranteed probabilities.
+
+## Phase 3 — advanced experimental ML (current)
+
+- Feature importance / explainability for the selected model
+- Walk-forward conformal prediction intervals for price ranges
+- Additional baselines: persistence, historical mean, seasonal naive (5d)
+- Ensemble blend of ridge + LightGBM
+- Regime-conditional ridge models by volatility regime
+- EWMA / GARCH-proxy volatility model for risk sizing and the volatility horizon
+- Drift detection versus the previous forecast run (can force `no_signal`)
+- Cross-sectional watchlist ranking (`POST /forecasts/rank`)
+- Batch retrain endpoint for scheduled/nightly jobs (`POST /forecasts/retrain`)
+- Full daily history sync (`ALPHA_VANTAGE_OUTPUTSIZE=full`) for longer walk-forward windows
+- Context features: sector ETF relative strength (SPY/QQQ), VIX, treasury 10Y, earnings proximity; options IV slot reserved/zero when unavailable
+- Additional targets/horizons: risk-adjusted return, 5-day threshold hit, next-5d max drawdown
+- Calibration reliability curves split by volatility regime
+- Walk-forward watchlist portfolio simulation with transaction costs (`POST /forecasts/portfolio`)
+- Experiment tracking table for params / MAE / Brier / Sharpe (`GET /forecasts/experiments`)
+
+The model requires at least 100 stored daily records. Full history sync is preferred so evaluation
+windows are longer than compact (~100 bar) feeds. It is an educational experiment and does not
+provide investment advice.
 
 ## Future phases (not implemented)
 
-- Feature engineering and feature-store decisions
+- Feature-store decisions and richer options IV ingestion
 - Multi-agent orchestration and approval workflows
-- Experiment tracking and automated reporting
 - Production observability, cloud infrastructure, and deployment
 
 Future work must be designed and validated separately. The application must not represent these capabilities as available until they are implemented and tested.

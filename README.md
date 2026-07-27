@@ -1,6 +1,6 @@
 # Stock Agent Ops
 
-**AI-Driven Forecasting & Multi-Agent Platform — Phase 2 complete (experimental forecasting)**
+**AI-Driven Forecasting & Multi-Agent Platform — Phase 3 experimental ML**
 
 Stock Agent Ops is a modular full-stack application for synchronizing Alpha Vantage daily stock
 prices, storing them idempotently in SQLite, serving them through FastAPI, optionally caching reads
@@ -153,25 +153,32 @@ curl http://localhost:8000/api/v1/stocks/AAPL/latest
 curl -X POST http://localhost:8000/api/v1/forecasts/AAPL/train
 curl http://localhost:8000/api/v1/forecasts/AAPL/latest
 curl "http://localhost:8000/api/v1/forecasts/AAPL/history?limit=10"
+curl -X POST http://localhost:8000/api/v1/forecasts/rank -H "Content-Type: application/json" -d "{\"symbols\":[\"AAPL\",\"MSFT\"],\"retrain\":false}"
+curl -X POST http://localhost:8000/api/v1/forecasts/retrain -H "Content-Type: application/json" -d "{\"symbols\":[\"AAPL\"]}"
+curl -X POST http://localhost:8000/api/v1/forecasts/portfolio -H "Content-Type: application/json" -d "{\"symbols\":[\"AAPL\",\"MSFT\"],\"transaction_cost_bps\":5}"
+curl "http://localhost:8000/api/v1/forecasts/experiments?limit=20"
 curl "http://localhost:8000/api/v1/news/AAPL?limit=10"
 ```
 
-The forecast requires at least 100 stored daily records, matching Alpha Vantage's compact daily feed.
-Training fetches up to 200 recent news articles when an API key is configured, compares price-only
-versus sentiment-augmented walk-forward MAE, and selects the stronger feature set. Ridge regression
-and LightGBM are both evaluated; the lower-MAE combination is selected for each stored run.
-Calibrated up-probabilities use walk-forward Platt scaling with Brier score and reliability bins.
-Separate 1-day, 5-day, 20-day, and next-day volatility forecasts each carry their own quality gate.
-A 20-day realized-volatility regime is detected on each train; high-volatility regimes force
-`no_signal` even when walk-forward metrics would otherwise qualify. A walk-forward long/flat
-strategy backtest (Sharpe, drawdown, hit rate, equity curve versus buy-and-hold) is persisted with
-each run and shown on the dashboard. It reports predicted return and price,
-an empirical 90% range, a direction estimate, walk-forward MAE, directional accuracy, and the MAE
-of a zero-return baseline. The dashboard explicitly reports when the model fails to beat that
-baseline or is regime-gated. Training runs within the request, and forecast runs and evaluation
-metrics are persisted in SQLite for audit and history views. A forecast is marked `qualified` only
-when it beats the baseline, achieves at least 55% directional accuracy, and is not regime-gated;
-otherwise it is marked `no_signal`.
+Daily sync defaults to Alpha Vantage `outputsize=full` (`ALPHA_VANTAGE_OUTPUTSIZE`) so walk-forward
+evaluation can use longer histories than the compact ~100-bar feed. The forecast still requires at
+least 100 stored daily records. Training optionally loads context features when SPY/QQQ/VIX prices
+are stored locally and when treasury/earnings endpoints succeed; options IV is a reserved zero proxy
+until a reliable free source is wired. Feature sets compared include price-only, sentiment, context,
+and combined variants; the lowest walk-forward MAE wins. Ridge regression and LightGBM (plus Phase 3
+baselines/ensemble/regime models) are evaluated together. Calibrated up-probabilities use walk-forward
+Platt scaling with Brier score, overall reliability bins, and separate reliability curves by volatility
+regime when enough samples exist. Horizons include 1d/5d/20d returns, next-day volatility,
+risk-adjusted return, 5-day +1% threshold hit, and next-5d max drawdown. A 20-day realized-volatility
+regime is detected on each train; high-volatility regimes force `no_signal` even when walk-forward
+metrics would otherwise qualify. A walk-forward long/flat strategy backtest (Sharpe, drawdown, hit
+rate, equity curve versus buy-and-hold) is persisted with each run. Watchlist portfolio simulation
+(`POST /forecasts/portfolio`) allocates across positive walk-forward signals with transaction costs.
+Each train also writes an experiment row (params, MAE, Brier, strategy Sharpe) queryable via
+`GET /forecasts/experiments`. The dashboard shows predicted return and price, conformal range,
+direction estimate, walk-forward metrics, evaluation panels, and disclosure. A forecast is marked
+`qualified` only when it beats the baseline, achieves at least 55% directional accuracy, and is not
+regime- or drift-gated; otherwise it is marked `no_signal`.
 
 The news endpoint uses Alpha Vantage `NEWS_SENTIMENT`, requests the latest ticker-specific articles,
 and caches normalized results for five minutes. News contains provider-generated sentiment and must
@@ -204,6 +211,7 @@ Validate Compose configuration with `docker compose config`.
 - **Sync reports a missing key:** set a real `ALPHA_VANTAGE_API_KEY` in `.env` and recreate the backend container.
 - **HTTP 429:** Alpha Vantage has throttled the key. Wait for the provider window to reset.
 - **No stored records (404):** synchronize the symbol first and verify that the expected `stock_agent_ops.db` file is in use.
+- **Forecast 500 / missing column:** run `alembic upgrade head` from `backend/` so the repo-root SQLite file gets migration `0007+`.
 - **Redis shows unavailable:** reads continue from SQLite. Start Redis only if local caching is desired.
 - **Port already in use:** stop the conflicting local service or change the published host-side port.
 - **Database startup failure:** rerun `alembic upgrade head` and confirm the project directory is writable.

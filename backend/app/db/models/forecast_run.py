@@ -48,6 +48,12 @@ class ForecastRun(Base):
     horizons_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     regime_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     backtest_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    feature_importance_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    conformal_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    volatility_model_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    drift_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    regime_calibration_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    context_features_used: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     trained_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

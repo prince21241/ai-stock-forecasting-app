@@ -97,3 +97,39 @@ def calibrate_walk_forward(
         method="platt",
         reliability_bins=_reliability_bins(calibrated, labels),
     )
+
+
+@dataclass(frozen=True)
+class RegimeCalibrationSlice:
+    regime: str
+    brier_score: float
+    sample_count: int
+    reliability_bins: tuple[ReliabilityBin, ...]
+
+
+def calibrate_by_regime(
+    evaluation: WalkForwardResult,
+    regime_labels: list[str],
+) -> tuple[RegimeCalibrationSlice, ...]:
+    if len(regime_labels) != len(evaluation.actuals):
+        return ()
+    slices: list[RegimeCalibrationSlice] = []
+    labels = (evaluation.actuals > 0).astype(float)
+    for regime_name in ("low_volatility", "normal", "high_volatility"):
+        mask = np.asarray([item == regime_name for item in regime_labels])
+        if int(mask.sum()) < 5:
+            continue
+        preds = evaluation.predictions[mask]
+        labs = labels[mask]
+        scaler = _fit_platt(preds, labs)
+        calibrated = np.array([scaler.predict_proba(score) for score in preds])
+        brier = float(np.mean((calibrated - labs) ** 2))
+        slices.append(
+            RegimeCalibrationSlice(
+                regime=regime_name,
+                brier_score=round(brier, 4),
+                sample_count=int(mask.sum()),
+                reliability_bins=_reliability_bins(calibrated, labs),
+            )
+        )
+    return tuple(slices)

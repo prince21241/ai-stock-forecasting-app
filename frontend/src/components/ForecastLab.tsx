@@ -52,8 +52,12 @@ export function ForecastLab({ forecast }: { forecast: ForecastResponse | null })
         <p className="lab-footnote">
           Regime: {forecast.regime.label}
           {forecast.regime.gates_forecast ? " · gated" : ""}
+          {forecast.context_features_used ? " · context features on" : ""}
           {forecast.backtest
             ? ` · backtest trades ${forecast.backtest.trade_count}`
+            : ""}
+          {forecast.regime_calibration?.length
+            ? ` · regime calibration slices ${forecast.regime_calibration.length}`
             : ""}
         </p>
       )}

@@ -115,6 +115,7 @@ async def client(session: AsyncSession) -> AsyncIterator[AsyncClient]:
     app.state.cache = FakeCache()
     app.state.alpha_vantage = FakeAlphaVantage()
     app.state.news = FakeNews()
+    app.state.context = None
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as test_client:
         yield test_client
     app.dependency_overrides.clear()

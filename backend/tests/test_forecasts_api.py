@@ -48,13 +48,19 @@ async def test_train_forecast_returns_evaluation(
     assert body["sentiment_comparison"]["price_only_mae_percent"] is not None
     assert body["calibration"] is not None
     assert 0 <= body["calibration"]["brier_score"] <= 1
-    assert len(body["horizons"]) == 4
+    assert len(body["horizons"]) == 7
     assert {horizon["horizon"] for horizon in body["horizons"]} == {
         "1d",
         "5d",
         "20d",
         "volatility",
+        "risk_adjusted",
+        "threshold_hit",
+        "max_drawdown_5d",
     }
+    assert "regime_calibration" in body
+    assert body["context_features_used"] in {True, False}
+    assert isinstance(body["regime_calibration"], list)
     assert body["regime"] is not None
     assert body["regime"]["regime"] in {
         "insufficient_data",
@@ -66,9 +72,24 @@ async def test_train_forecast_returns_evaluation(
     assert body["backtest"] is not None
     assert body["backtest"]["trade_count"] >= 0
     assert len(body["backtest"]["equity_curve"]) == body["metrics"]["validation_observations"]
+    assert isinstance(body["feature_importance"], list)
+    assert len(body["feature_importance"]) >= 1
+    assert body["conformal"] is not None
+    assert body["volatility_model"] is not None
+    assert body["drift"] is not None
     if body["regime"]["gates_forecast"]:
         assert body["signal_status"] == "no_signal"
         assert body["backtest"]["trade_count"] == 0
+    assert any(
+        entry["model_name"] in {
+            "persistence_v1",
+            "historical_mean_v1",
+            "seasonal_naive_5d_v1",
+            "ensemble_ridge_lgbm_v1",
+            "regime_conditional_ridge_v1",
+        }
+        for entry in body["model_comparison"]
+    )
     selected = [entry for entry in body["model_comparison"] if entry["selected"]]
     assert len(selected) == 1
     assert selected[0]["model_name"] == body["model_name"]
@@ -76,9 +97,14 @@ async def test_train_forecast_returns_evaluation(
     latest = await client.get("/api/v1/forecasts/AAPL/latest")
     assert latest.status_code == 200
     assert latest.json()["id"] == body["id"]
-    assert len(latest.json()["horizons"]) == 4
+    assert len(latest.json()["horizons"]) == 7
     assert latest.json()["regime"]["regime"] == body["regime"]["regime"]
     assert latest.json()["backtest"]["trade_count"] == body["backtest"]["trade_count"]
+
+    experiments = await client.get("/api/v1/forecasts/experiments?limit=10")
+    assert experiments.status_code == 200
+    assert experiments.json()["count"] >= 1
+    assert experiments.json()["data"][0]["symbol"] == "AAPL"
 
     await client.post("/api/v1/forecasts/AAPL/train")
     history = await client.get("/api/v1/forecasts/AAPL/history?limit=5")
@@ -96,3 +122,18 @@ async def test_train_forecast_requires_history(client: AsyncClient) -> None:
 async def test_latest_forecast_returns_404_when_missing(client: AsyncClient) -> None:
     response = await client.get("/api/v1/forecasts/MSFT/latest")
     assert response.status_code == 404
+
+
+async def test_portfolio_simulation_endpoint(
+    client: AsyncClient, session: AsyncSession
+) -> None:
+    await seed_prices(session, count=100)
+    response = await client.post(
+        "/api/v1/forecasts/portfolio",
+        json={"symbols": ["AAPL"], "transaction_cost_bps": 5.0},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert "AAPL" in body["symbols_used"]
+    assert body["trade_count"] >= 0
+    assert isinstance(body["equity_curve"], list)

@@ -15,7 +15,12 @@ class ForecastMetrics(BaseModel):
 
 class ModelComparisonEntry(BaseModel):
     model_name: str
-    feature_set: Literal["price_only", "with_sentiment"] = "price_only"
+    feature_set: Literal[
+        "price_only",
+        "with_sentiment",
+        "with_context",
+        "with_sentiment_and_context",
+    ] = "price_only"
     model_mae_percent: float = Field(ge=0)
     baseline_mae_percent: float = Field(ge=0)
     directional_accuracy_percent: float = Field(ge=0, le=100)
@@ -26,11 +31,16 @@ class ModelComparisonEntry(BaseModel):
 
 
 class SentimentComparison(BaseModel):
-    available: bool
+    available: bool = False
     price_only_mae_percent: float | None = Field(default=None, ge=0)
     with_sentiment_mae_percent: float | None = Field(default=None, ge=0)
     sentiment_improves_mae: bool | None = None
-    selected_feature_set: Literal["price_only", "with_sentiment"] = "price_only"
+    selected_feature_set: Literal[
+        "price_only",
+        "with_sentiment",
+        "with_context",
+        "with_sentiment_and_context",
+    ] = "price_only"
 
 
 class ReliabilityBin(BaseModel):
@@ -48,14 +58,30 @@ class CalibrationSummary(BaseModel):
 
 
 class HorizonForecast(BaseModel):
-    horizon: Literal["1d", "5d", "20d", "volatility"]
+    horizon: Literal[
+        "1d",
+        "5d",
+        "20d",
+        "volatility",
+        "risk_adjusted",
+        "threshold_hit",
+        "max_drawdown_5d",
+    ]
     label: str
     predicted_return_percent: float | None = None
     predicted_volatility_percent: float | None = Field(default=None, ge=0)
     predicted_price: float | None = Field(default=None, gt=0)
     probability_up_percent: float | None = Field(default=None, ge=0, le=100)
+    predicted_value: float | None = None
     signal_status: Literal["qualified", "no_signal", "insufficient_data"]
     metrics: ForecastMetrics | None = None
+
+
+class RegimeCalibrationEntry(BaseModel):
+    regime: str
+    brier_score: float = Field(ge=0, le=1)
+    sample_count: int = Field(gt=0)
+    reliability_bins: list[ReliabilityBin] = Field(default_factory=list)
 
 
 class RegimeSummary(BaseModel):
@@ -85,6 +111,37 @@ class BacktestSummary(BaseModel):
     beats_buy_and_hold: bool
 
 
+class FeatureImportanceEntry(BaseModel):
+    name: str
+    importance: float = Field(ge=0, le=1)
+    rank: int = Field(ge=1)
+
+
+class ConformalSummary(BaseModel):
+    method: str
+    confidence_level: float = Field(gt=0, le=1)
+    residual_quantile: float = Field(ge=0)
+    predicted_return_low_percent: float
+    predicted_return_high_percent: float
+
+
+class VolatilityModelSummary(BaseModel):
+    method: str
+    ewma_volatility_percent: float = Field(ge=0)
+    realized_volatility_percent: float = Field(ge=0)
+    forecast_volatility_percent: float = Field(ge=0)
+    risk_scalar: float = Field(gt=0)
+
+
+class DriftSummary(BaseModel):
+    available: bool
+    drifted: bool
+    mae_delta_percent: float | None = None
+    brier_delta: float | None = None
+    directional_accuracy_delta_percent: float | None = None
+    message: str
+
+
 class ForecastResponse(BaseModel):
     id: int | None = None
     symbol: str
@@ -106,12 +163,18 @@ class ForecastResponse(BaseModel):
     horizons: list[HorizonForecast] = Field(default_factory=list)
     regime: RegimeSummary | None = None
     backtest: BacktestSummary | None = None
+    feature_importance: list[FeatureImportanceEntry] = Field(default_factory=list)
+    conformal: ConformalSummary | None = None
+    volatility_model: VolatilityModelSummary | None = None
+    drift: DriftSummary | None = None
+    regime_calibration: list[RegimeCalibrationEntry] = Field(default_factory=list)
+    context_features_used: bool = False
     signal_status: Literal["qualified", "no_signal"]
     metrics: ForecastMetrics
     disclaimer: str = (
         "Experimental forecast for research only; not investment advice. "
         "Calibrated probabilities are in-sample Platt estimates. "
-        "High-volatility regimes can gate signals; strategy backtests are educational."
+        "Conformal intervals, ensembles, and regime-conditional models are educational Phase 3 ML."
     )
 
 
@@ -119,3 +182,81 @@ class ForecastHistoryResponse(BaseModel):
     symbol: str
     count: int
     data: list[ForecastResponse]
+
+
+class RankRequest(BaseModel):
+    symbols: list[str] = Field(min_length=1, max_length=20)
+    retrain: bool = False
+
+
+class RankedSymbol(BaseModel):
+    symbol: str
+    rank: int = Field(ge=1)
+    score: float
+    signal_status: Literal["qualified", "no_signal", "unavailable"]
+    predicted_return_percent: float | None = None
+    probability_up_percent: float | None = None
+    model_name: str | None = None
+    regime: str | None = None
+    drifted: bool | None = None
+    reason: str
+
+
+class RankResponse(BaseModel):
+    count: int
+    retrain: bool
+    data: list[RankedSymbol]
+
+
+class RetrainRequest(BaseModel):
+    symbols: list[str] = Field(min_length=1, max_length=20)
+
+
+class RetrainResponse(BaseModel):
+    count: int
+    drifted_count: int
+    data: list[ForecastResponse]
+
+
+class PortfolioSimRequest(BaseModel):
+    symbols: list[str] = Field(min_length=1, max_length=20)
+    transaction_cost_bps: float = Field(default=5.0, ge=0, le=100)
+    retrain: bool = False
+
+
+class PortfolioEquityPoint(BaseModel):
+    step: int
+    equity_percent: float
+    cash_weight: float
+    invested_weight: float
+
+
+class PortfolioSimResponse(BaseModel):
+    final_return_percent: float
+    max_drawdown_percent: float
+    sharpe: float
+    turnover: float
+    trade_count: int
+    cost_drag_percent: float
+    equity_curve: list[PortfolioEquityPoint]
+    symbols_used: list[str]
+
+
+class ExperimentRunRead(BaseModel):
+    id: int
+    symbol: str
+    model_name: str
+    model_version: str
+    params: dict
+    model_mae_percent: float
+    baseline_mae_percent: float
+    directional_accuracy_percent: float
+    brier_score: float | None = None
+    strategy_sharpe: float | None = None
+    signal_status: str
+    created_at: datetime
+
+
+class ExperimentListResponse(BaseModel):
+    count: int
+    data: list[ExperimentRunRead]
