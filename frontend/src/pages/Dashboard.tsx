@@ -26,9 +26,14 @@ export function Dashboard() {
   async function loadData(target = symbol) {
     const data = await loadStockData(target.trim());
     setResult(data);
-    const history = await loadForecastHistory(data.symbol);
-    setForecastHistory(history.data);
-    setForecast(history.data[0] ?? null);
+    try {
+      const history = await loadForecastHistory(data.symbol);
+      setForecastHistory(history.data);
+      setForecast(history.data[0] ?? null);
+    } catch {
+      setForecastHistory([]);
+      setForecast(null);
+    }
     return data;
   }
 

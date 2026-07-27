@@ -8,6 +8,8 @@ export function normalizeForecast(forecast: ForecastResponse): ForecastResponse 
     model_comparison: forecast.model_comparison ?? [],
     calibration: forecast.calibration ?? null,
     horizons: forecast.horizons ?? [],
+    regime: forecast.regime ?? null,
+    backtest: forecast.backtest ?? null,
     metrics: {
       ...forecast.metrics,
       brier_score: forecast.metrics.brier_score ?? forecast.calibration?.brier_score ?? null,

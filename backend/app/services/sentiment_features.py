@@ -2,8 +2,9 @@ from collections import defaultdict
 from datetime import date, timedelta
 
 from app.schemas.news import NewsArticle
+from app.services.forecast_feature_names import SENTIMENT_FEATURE_NAMES
 
-SENTIMENT_FEATURE_COUNT = 5
+SENTIMENT_FEATURE_COUNT = len(SENTIMENT_FEATURE_NAMES)
 
 
 def build_daily_sentiment(

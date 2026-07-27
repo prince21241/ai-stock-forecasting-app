@@ -55,6 +55,20 @@ async def test_train_forecast_returns_evaluation(
         "20d",
         "volatility",
     }
+    assert body["regime"] is not None
+    assert body["regime"]["regime"] in {
+        "insufficient_data",
+        "high_volatility",
+        "low_volatility",
+        "normal",
+    }
+    assert "gates_forecast" in body["regime"]
+    assert body["backtest"] is not None
+    assert body["backtest"]["trade_count"] >= 0
+    assert len(body["backtest"]["equity_curve"]) == body["metrics"]["validation_observations"]
+    if body["regime"]["gates_forecast"]:
+        assert body["signal_status"] == "no_signal"
+        assert body["backtest"]["trade_count"] == 0
     selected = [entry for entry in body["model_comparison"] if entry["selected"]]
     assert len(selected) == 1
     assert selected[0]["model_name"] == body["model_name"]
@@ -63,6 +77,8 @@ async def test_train_forecast_returns_evaluation(
     assert latest.status_code == 200
     assert latest.json()["id"] == body["id"]
     assert len(latest.json()["horizons"]) == 4
+    assert latest.json()["regime"]["regime"] == body["regime"]["regime"]
+    assert latest.json()["backtest"]["trade_count"] == body["backtest"]["trade_count"]
 
     await client.post("/api/v1/forecasts/AAPL/train")
     history = await client.get("/api/v1/forecasts/AAPL/history?limit=5")

@@ -58,6 +58,33 @@ class HorizonForecast(BaseModel):
     metrics: ForecastMetrics | None = None
 
 
+class RegimeSummary(BaseModel):
+    regime: Literal["insufficient_data", "high_volatility", "low_volatility", "normal"]
+    label: str
+    current_volatility_percent: float = Field(ge=0)
+    median_volatility_percent: float = Field(ge=0)
+    volatility_ratio: float = Field(gt=0)
+    gates_forecast: bool
+
+
+class BacktestEquityPoint(BaseModel):
+    step: int = Field(gt=0)
+    strategy_cumulative_percent: float
+    buy_hold_cumulative_percent: float
+
+
+class BacktestSummary(BaseModel):
+    strategy_sharpe: float
+    buy_hold_sharpe: float
+    strategy_max_drawdown_percent: float
+    buy_hold_max_drawdown_percent: float
+    strategy_hit_rate_percent: float = Field(ge=0, le=100)
+    buy_hold_hit_rate_percent: float = Field(ge=0, le=100)
+    trade_count: int = Field(ge=0)
+    equity_curve: list[BacktestEquityPoint] = Field(default_factory=list)
+    beats_buy_and_hold: bool
+
+
 class ForecastResponse(BaseModel):
     id: int | None = None
     symbol: str
@@ -77,11 +104,14 @@ class ForecastResponse(BaseModel):
     model_comparison: list[ModelComparisonEntry] = Field(default_factory=list)
     calibration: CalibrationSummary | None = None
     horizons: list[HorizonForecast] = Field(default_factory=list)
+    regime: RegimeSummary | None = None
+    backtest: BacktestSummary | None = None
     signal_status: Literal["qualified", "no_signal"]
     metrics: ForecastMetrics
     disclaimer: str = (
         "Experimental forecast for research only; not investment advice. "
-        "Calibrated probabilities are in-sample Platt estimates."
+        "Calibrated probabilities are in-sample Platt estimates. "
+        "High-volatility regimes can gate signals; strategy backtests are educational."
     )
 
 

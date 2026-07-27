@@ -8,7 +8,7 @@
 - FastAPI endpoints and React dashboard
 - Docker Compose, tests, linting, and documentation
 
-## Phase 2 — experimental forecasting (current)
+## Phase 2 — experimental forecasting (complete)
 
 - User-triggered next-trading-day forecast with automatic model selection
 - Ridge regression and LightGBM compared via the same walk-forward evaluation
@@ -21,6 +21,8 @@
 - Empirical prediction range, direction estimate, dashboard model comparison, and disclosure
 - Persisted forecast-run history with model versions, comparison metrics, and evaluation metrics
 - Quality gate that separates qualified experiments from `no_signal` results
+- Volatility regime detection that gates high-volatility forecasts to `no_signal`
+- Walk-forward long/flat strategy backtest versus buy-and-hold (Sharpe, drawdown, hit rate, equity curve)
 - Latest ticker-specific news and provider sentiment with graceful failure and Redis caching
 
 The model requires at least 100 stored daily records, matching Alpha Vantage's compact daily feed.

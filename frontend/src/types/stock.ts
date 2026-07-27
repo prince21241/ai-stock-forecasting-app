@@ -81,6 +81,33 @@ export interface HorizonForecast {
   metrics?: ForecastMetrics | null;
 }
 
+export interface RegimeSummary {
+  regime: "insufficient_data" | "high_volatility" | "low_volatility" | "normal";
+  label: string;
+  current_volatility_percent: number;
+  median_volatility_percent: number;
+  volatility_ratio: number;
+  gates_forecast: boolean;
+}
+
+export interface BacktestEquityPoint {
+  step: number;
+  strategy_cumulative_percent: number;
+  buy_hold_cumulative_percent: number;
+}
+
+export interface BacktestSummary {
+  strategy_sharpe: number;
+  buy_hold_sharpe: number;
+  strategy_max_drawdown_percent: number;
+  buy_hold_max_drawdown_percent: number;
+  strategy_hit_rate_percent: number;
+  buy_hold_hit_rate_percent: number;
+  trade_count: number;
+  equity_curve: BacktestEquityPoint[];
+  beats_buy_and_hold: boolean;
+}
+
 export interface ForecastResponse {
   id: number | null;
   symbol: string; as_of_date: string; latest_close: number;
@@ -93,6 +120,8 @@ export interface ForecastResponse {
   model_comparison?: ModelComparisonEntry[];
   calibration?: CalibrationSummary | null;
   horizons?: HorizonForecast[];
+  regime?: RegimeSummary | null;
+  backtest?: BacktestSummary | null;
   metrics: ForecastMetrics;
 }
 

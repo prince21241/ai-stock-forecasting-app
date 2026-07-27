@@ -8,15 +8,19 @@ from app.core.exceptions import MissingAPIKeyError
 from app.repositories.forecast_repository import ForecastRepository, to_response
 from app.repositories.stock_repository import StockRepository
 from app.schemas.forecast import (
+    BacktestEquityPoint,
+    BacktestSummary,
     CalibrationSummary,
     ForecastMetrics,
     ForecastResponse,
     HorizonForecast,
     ModelComparisonEntry,
+    RegimeSummary,
     ReliabilityBin,
     SentimentComparison,
 )
 from app.services.alpha_vantage_news import AlphaVantageNewsClient
+from app.services.backtest_service import simulate_backtest
 from app.services.forecast_calibration import calibrate_walk_forward
 from app.services.forecast_features import (
     FeatureSet,
@@ -30,6 +34,7 @@ from app.services.forecast_models.base import (
     WalkForwardResult,
     walk_forward_evaluate,
 )
+from app.services.regime_service import RegimeResult, detect_regime
 from app.utils.validation import normalize_symbol
 
 MINIMUM_PRICES = 100
@@ -62,6 +67,47 @@ def _signal_status(evaluation: WalkForwardResult) -> Literal["qualified", "no_si
     ):
         return "qualified"
     return "no_signal"
+
+
+def _apply_regime_gate(
+    evaluation: WalkForwardResult, regime: RegimeResult
+) -> Literal["qualified", "no_signal"]:
+    if regime.gates_forecast:
+        return "no_signal"
+    return _signal_status(evaluation)
+
+
+def _regime_summary(regime: RegimeResult) -> RegimeSummary:
+    return RegimeSummary(
+        regime=regime.regime,
+        label=regime.label,
+        current_volatility_percent=regime.current_volatility_percent,
+        median_volatility_percent=regime.median_volatility_percent,
+        volatility_ratio=regime.volatility_ratio,
+        gates_forecast=regime.gates_forecast,
+    )
+
+
+def _backtest_summary(evaluation: WalkForwardResult, *, model_qualified: bool) -> BacktestSummary:
+    result = simulate_backtest(evaluation, model_qualified=model_qualified)
+    return BacktestSummary(
+        strategy_sharpe=result.strategy_sharpe,
+        buy_hold_sharpe=result.buy_hold_sharpe,
+        strategy_max_drawdown_percent=result.strategy_max_drawdown_percent,
+        buy_hold_max_drawdown_percent=result.buy_hold_max_drawdown_percent,
+        strategy_hit_rate_percent=result.strategy_hit_rate_percent,
+        buy_hold_hit_rate_percent=result.buy_hold_hit_rate_percent,
+        trade_count=result.trade_count,
+        equity_curve=[
+            BacktestEquityPoint(
+                step=point.step,
+                strategy_cumulative_percent=point.strategy_cumulative_percent,
+                buy_hold_cumulative_percent=point.buy_hold_cumulative_percent,
+            )
+            for point in result.equity_curve
+        ],
+        beats_buy_and_hold=result.beats_buy_and_hold,
+    )
 
 
 def _metrics_from_evaluation(
@@ -377,6 +423,10 @@ class ForecastService:
         ]
 
         now = datetime.now(UTC)
+        regime = detect_regime(close)
+        signal_status = _apply_regime_gate(selected.evaluation, regime)
+        model_qualified = signal_status == "qualified"
+        backtest = _backtest_summary(selected.evaluation, model_qualified=model_qualified)
         forecast = ForecastResponse(
             symbol=symbol,
             as_of_date=records[-1].trading_date,
@@ -408,7 +458,9 @@ class ForecastService:
                 ],
             ),
             horizons=horizons,
-            signal_status=_signal_status(selected.evaluation),
+            regime=_regime_summary(regime),
+            backtest=backtest,
+            signal_status=signal_status,
             metrics=_metrics_from_evaluation(
                 selected.evaluation, brier_score=calibration.brier_score
             ),

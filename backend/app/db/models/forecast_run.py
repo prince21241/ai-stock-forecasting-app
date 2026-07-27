@@ -46,6 +46,8 @@ class ForecastRun(Base):
     sentiment_comparison_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     calibration_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     horizons_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    regime_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    backtest_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     trained_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

@@ -5,13 +5,14 @@ from typing import Literal
 import numpy as np
 
 from app.schemas.news import NewsArticle
+from app.services.forecast_feature_names import PRICE_FEATURE_NAMES
 from app.services.sentiment_features import (
     SENTIMENT_FEATURE_COUNT,
     build_daily_sentiment,
     sentiment_features_for_date,
 )
 
-PRICE_FEATURE_COUNT = 9
+PRICE_FEATURE_COUNT = len(PRICE_FEATURE_NAMES)
 TargetMode = Literal["return", "volatility"]
 
 

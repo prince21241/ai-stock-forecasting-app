@@ -1,6 +1,6 @@
 # Stock Agent Ops
 
-**AI-Driven Forecasting & Multi-Agent Platform — Phase 2 experimental forecasting**
+**AI-Driven Forecasting & Multi-Agent Platform — Phase 2 complete (experimental forecasting)**
 
 Stock Agent Ops is a modular full-stack application for synchronizing Alpha Vantage daily stock
 prices, storing them idempotently in SQLite, serving them through FastAPI, optionally caching reads
@@ -8,9 +8,10 @@ in Redis, and displaying stored data, experimental forecasts, and ticker-specifi
 dashboard.
 
 Phase 2 adds an experimental, user-triggered next-trading-day forecast with walk-forward
-evaluation, optional news-sentiment features, and automatic selection between ridge regression and
-LightGBM. AI agents, automated reports, MLflow, Feast, Kubernetes, Terraform, AWS,
-and OpenAI integrations are not implemented.
+evaluation, optional news-sentiment features, automatic selection between ridge regression and
+LightGBM, volatility regime gating, and a strategy-versus-buy-and-hold backtest. AI agents,
+automated reports, MLflow, Feast, Kubernetes, Terraform, AWS, and OpenAI integrations are not
+implemented.
 
 ## Architecture and stack
 
@@ -161,12 +162,16 @@ versus sentiment-augmented walk-forward MAE, and selects the stronger feature se
 and LightGBM are both evaluated; the lower-MAE combination is selected for each stored run.
 Calibrated up-probabilities use walk-forward Platt scaling with Brier score and reliability bins.
 Separate 1-day, 5-day, 20-day, and next-day volatility forecasts each carry their own quality gate.
-It reports predicted return and price,
+A 20-day realized-volatility regime is detected on each train; high-volatility regimes force
+`no_signal` even when walk-forward metrics would otherwise qualify. A walk-forward long/flat
+strategy backtest (Sharpe, drawdown, hit rate, equity curve versus buy-and-hold) is persisted with
+each run and shown on the dashboard. It reports predicted return and price,
 an empirical 90% range, a direction estimate, walk-forward MAE, directional accuracy, and the MAE
 of a zero-return baseline. The dashboard explicitly reports when the model fails to beat that
-baseline. Training runs within the request, and forecast runs and evaluation metrics are persisted
-in SQLite for audit and history views. A forecast is marked `qualified` only when it beats the
-baseline and achieves at least 55% directional accuracy; otherwise it is marked `no_signal`.
+baseline or is regime-gated. Training runs within the request, and forecast runs and evaluation
+metrics are persisted in SQLite for audit and history views. A forecast is marked `qualified` only
+when it beats the baseline, achieves at least 55% directional accuracy, and is not regime-gated;
+otherwise it is marked `no_signal`.
 
 The news endpoint uses Alpha Vantage `NEWS_SENTIMENT`, requests the latest ticker-specific articles,
 and caches normalized results for five minutes. News contains provider-generated sentiment and must

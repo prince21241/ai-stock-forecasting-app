@@ -5,11 +5,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.forecast_run import ForecastRun
 from app.schemas.forecast import (
+    BacktestSummary,
     CalibrationSummary,
     ForecastMetrics,
     ForecastResponse,
     HorizonForecast,
     ModelComparisonEntry,
+    RegimeSummary,
     SentimentComparison,
 )
 
@@ -19,9 +21,10 @@ def to_response(run: ForecastRun) -> ForecastResponse:
         ModelComparisonEntry.model_validate(entry)
         for entry in json.loads(run.model_comparison_json or "[]")
     ]
-    sentiment_comparison = SentimentComparison.model_validate(
-        json.loads(run.sentiment_comparison_json or "{}")
-    )
+    sentiment_raw = json.loads(run.sentiment_comparison_json or "{}")
+    if "available" not in sentiment_raw:
+        sentiment_raw = {"available": False}
+    sentiment_comparison = SentimentComparison.model_validate(sentiment_raw)
     calibration = (
         CalibrationSummary.model_validate(json.loads(run.calibration_json))
         if run.calibration_json
@@ -31,6 +34,16 @@ def to_response(run: ForecastRun) -> ForecastResponse:
         HorizonForecast.model_validate(entry)
         for entry in json.loads(run.horizons_json or "[]")
     ]
+    regime = (
+        RegimeSummary.model_validate(json.loads(run.regime_json))
+        if run.regime_json
+        else None
+    )
+    backtest = (
+        BacktestSummary.model_validate(json.loads(run.backtest_json))
+        if run.backtest_json
+        else None
+    )
     return ForecastResponse(
         id=run.id,
         symbol=run.symbol,
@@ -50,6 +63,8 @@ def to_response(run: ForecastRun) -> ForecastResponse:
         model_comparison=comparison,
         calibration=calibration,
         horizons=horizons,
+        regime=regime,
+        backtest=backtest,
         signal_status=run.signal_status,
         metrics=ForecastMetrics(
             model_mae_percent=run.model_mae_percent,
@@ -78,6 +93,8 @@ class ForecastRepository:
                 "sentiment_comparison",
                 "calibration",
                 "horizons",
+                "regime",
+                "backtest",
             }
         )
         values.update(forecast.metrics.model_dump(exclude={"brier_score"}))
@@ -94,6 +111,14 @@ class ForecastRepository:
         )
         values["horizons_json"] = json.dumps(
             [horizon.model_dump(mode="json") for horizon in forecast.horizons]
+        )
+        values["regime_json"] = (
+            json.dumps(forecast.regime.model_dump(mode="json")) if forecast.regime else None
+        )
+        values["backtest_json"] = (
+            json.dumps(forecast.backtest.model_dump(mode="json"))
+            if forecast.backtest
+            else None
         )
         run = ForecastRun(**values)
         self.session.add(run)
