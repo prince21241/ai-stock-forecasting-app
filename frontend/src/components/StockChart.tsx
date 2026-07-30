@@ -14,9 +14,9 @@ import {
 import type { ForecastResponse, StockPrice } from "../types/stock";
 import { formatModelName } from "../utils/market";
 
-type Range = "1D" | "5D" | "1M" | "6M" | "YTD" | "1Y";
+type Range = "1D" | "5D" | "1M" | "6M" | "YTD" | "1Y" | "ALL";
 
-const ranges: Range[] = ["1D", "5D", "1M", "6M", "YTD", "1Y"];
+const ranges: Range[] = ["1D", "5D", "1M", "6M", "YTD", "1Y", "ALL"];
 
 function toBusinessDay(date: string): BusinessDay {
   const [year, month, day] = date.split("-").map(Number);
@@ -34,21 +34,15 @@ function addTradingDays(date: string, days: number): string {
   return next.toISOString().slice(0, 10);
 }
 
-function rangeStart(lastDate: string, range: Range): string | null {
+function rangeStart(firstDate: string, lastDate: string, range: Range): string | null {
+  if (range === "ALL") return firstDate;
   const date = new Date(`${lastDate}T00:00:00Z`);
-  if (range === "1D") {
-    date.setUTCDate(date.getUTCDate() - 1);
-  } else if (range === "5D") {
-    date.setUTCDate(date.getUTCDate() - 7);
-  } else if (range === "1M") {
-    date.setUTCMonth(date.getUTCMonth() - 1);
-  } else if (range === "6M") {
-    date.setUTCMonth(date.getUTCMonth() - 6);
-  } else if (range === "YTD") {
-    return `${date.getUTCFullYear()}-01-01`;
-  } else {
-    date.setUTCFullYear(date.getUTCFullYear() - 1);
-  }
+  if (range === "1D") date.setUTCDate(date.getUTCDate() - 1);
+  else if (range === "5D") date.setUTCDate(date.getUTCDate() - 7);
+  else if (range === "1M") date.setUTCMonth(date.getUTCMonth() - 1);
+  else if (range === "6M") date.setUTCMonth(date.getUTCMonth() - 6);
+  else if (range === "YTD") return `${date.getUTCFullYear()}-01-01`;
+  else date.setUTCFullYear(date.getUTCFullYear() - 1);
   return date.toISOString().slice(0, 10);
 }
 
@@ -73,6 +67,7 @@ export function StockChart({
     }));
 
     let forecastLine: LineData<Time>[] = [];
+    let pathLine: LineData<Time>[] = [];
     let upperBand: LineData<Time>[] = [];
     let lowerBand: LineData<Time>[] = [];
 
@@ -95,17 +90,26 @@ export function StockChart({
         { time: toBusinessDay(last.trading_date), value: lastClose },
         { time: toBusinessDay(forecastDate), value: low },
       ];
+      if (forecast.path_7d?.length) {
+        pathLine = [
+          { time: toBusinessDay(last.trading_date), value: lastClose },
+          ...forecast.path_7d.map((point) => ({
+            time: toBusinessDay(addTradingDays(last.trading_date, point.day)),
+            value: point.predicted_close,
+          })),
+        ];
+      }
     }
 
-    return { ascending, closes, forecastLine, upperBand, lowerBand };
+    return { ascending, closes, forecastLine, pathLine, upperBand, lowerBand };
   }, [rows, forecast]);
 
   useEffect(() => {
     if (!containerRef.current || !seriesData.closes.length) return;
     const container = containerRef.current;
     const chart = createChart(container, {
-      width: container.clientWidth,
-      height: 360,
+      width: container.clientWidth || container.parentElement?.clientWidth || 640,
+      height: Math.max(container.clientHeight || 420, 420),
       layout: {
         background: { type: ColorType.Solid, color: "#ffffff" },
         textColor: "#6b7280",
@@ -143,6 +147,16 @@ export function StockChart({
       });
       upper.setData(seriesData.upperBand);
     }
+    if (seriesData.lowerBand.length) {
+      const lower = chart.addSeries(LineSeries, {
+        color: "rgba(15, 118, 110, 0.35)",
+        lineWidth: 1,
+        lineStyle: LineStyle.Dotted,
+        priceLineVisible: false,
+        lastValueVisible: false,
+      });
+      lower.setData(seriesData.lowerBand);
+    }
 
     if (seriesData.forecastLine.length) {
       const forecastSeries = chart.addSeries(LineSeries, {
@@ -153,9 +167,21 @@ export function StockChart({
       });
       forecastSeries.setData(seriesData.forecastLine);
     }
+    if (seriesData.pathLine.length) {
+      const pathSeries = chart.addSeries(LineSeries, {
+        color: "#b45309",
+        lineWidth: 2,
+        lineStyle: LineStyle.Dashed,
+        priceLineVisible: false,
+      });
+      pathSeries.setData(seriesData.pathLine);
+    }
 
     const observer = new ResizeObserver(([entry]) => {
-      chart.applyOptions({ width: entry.contentRect.width });
+      chart.applyOptions({
+        width: entry.contentRect.width,
+        height: Math.max(entry.contentRect.height || 420, 420),
+      });
     });
     observer.observe(container);
     return () => {
@@ -167,12 +193,12 @@ export function StockChart({
 
   useEffect(() => {
     const chart = chartRef.current;
+    const first = seriesData.ascending.at(0)?.trading_date;
     const last = seriesData.ascending.at(-1)?.trading_date;
-    if (!chart || !last) return;
-    const start = rangeStart(last, range);
-    const end = forecast
-      ? addTradingDays(last, 1)
-      : last;
+    if (!chart || !first || !last) return;
+    const start = rangeStart(first, last, range);
+    const pathDays = forecast?.path_7d?.length ?? 0;
+    const end = forecast ? addTradingDays(last, Math.max(1, pathDays)) : last;
     chart.timeScale().setVisibleRange({ from: start as Time, to: end as Time });
   }, [seriesData, range, forecast]);
 
@@ -208,7 +234,8 @@ export function StockChart({
       <div ref={containerRef} className="stock-chart" role="img" aria-label={`${symbol} close price and forecast chart`} />
       <div className="chart-legend">
         <span><i className="close" /> Close Price</span>
-        <span><i className="forecast" /> Forecast{forecast ? ` (${formatModelName(forecast.model_name)})` : ""}</span>
+        <span><i className="forecast" /> 1d Forecast{forecast ? ` (${formatModelName(forecast.model_name)})` : ""}</span>
+        <span><i className="path" /> 7d close path</span>
         <span><i className="band" /> 90% prediction range</span>
       </div>
     </div>

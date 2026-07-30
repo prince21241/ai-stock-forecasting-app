@@ -58,6 +58,22 @@ class StockSyncResponse(BaseModel):
     synced_at: datetime
 
 
+class BatchSyncRequest(BaseModel):
+    symbols: list[str] = Field(min_length=1, max_length=20)
+
+
+class BatchSyncItem(BaseModel):
+    symbol: str
+    ok: bool
+    inserted_or_updated_records: int = 0
+    detail: str = ""
+
+
+class BatchSyncResponse(BaseModel):
+    count: int
+    data: list[BatchSyncItem]
+
+
 class HealthResponse(BaseModel):
     status: Literal["healthy", "degraded", "unavailable"]
     application: str

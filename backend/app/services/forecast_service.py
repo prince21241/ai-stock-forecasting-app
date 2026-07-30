@@ -16,10 +16,12 @@ from app.schemas.forecast import (
     DriftSummary,
     ExperimentListResponse,
     FeatureImportanceEntry,
+    FinancialReportResponse,
     ForecastMetrics,
     ForecastResponse,
     HorizonForecast,
     ModelComparisonEntry,
+    PathDayForecast,
     PortfolioEquityPoint,
     PortfolioSimResponse,
     RankedSymbol,
@@ -29,6 +31,7 @@ from app.schemas.forecast import (
     ReliabilityBin,
     RetrainResponse,
     SentimentComparison,
+    TransferLearningSummary,
     VolatilityModelSummary,
 )
 from app.services.alpha_vantage_context import AlphaVantageContextClient
@@ -62,12 +65,15 @@ from app.services.forecast_models.base import (
     WalkForwardResult,
     walk_forward_evaluate,
 )
+from app.services.forecast_models.lstm_model import HAS_TORCH, LSTMForecastModel
 from app.services.forecast_models.ridge import RidgeModelState
+from app.services.path_service import forecast_seven_day_path
 from app.services.portfolio_sim_service import (
     align_walk_forward_regimes,
     simulate_watchlist_portfolio,
 )
 from app.services.regime_service import RegimeResult, detect_regime
+from app.services.report_service import build_financial_report_markdown, markdown_to_simple_html
 from app.services.volatility_model_service import forecast_volatility
 from app.utils.validation import normalize_symbol
 
@@ -559,11 +565,13 @@ class ForecastService:
 
         record_dates = [row.trading_date for row in records]
         close = np.asarray([float(row.close_price) for row in records])
+        open_ = np.asarray([float(row.open_price) for row in records])
         high = np.asarray([float(row.high_price) for row in records])
         low = np.asarray([float(row.low_price) for row in records])
         volume = np.asarray([float(row.volume) for row in records])
 
         models = (*self.models, RegimeConditionalRidgeModel(close=close))
+        # LSTM is optional and expensive; measure transfer-learning timing separately.
         feature_variants = [(False, False)]
         if articles_available:
             feature_variants.append((True, False))
@@ -736,6 +744,42 @@ class ForecastService:
             model_qualified = False
             backtest = _backtest_summary(selected.evaluation, model_qualified=False)
 
+        path_result = forecast_seven_day_path(close, open_, volume)
+        path_7d = [
+            PathDayForecast(
+                day=point.day,
+                predicted_open=point.predicted_open,
+                predicted_close=point.predicted_close,
+                predicted_open_return_percent=point.predicted_open_return_percent,
+                predicted_close_return_percent=point.predicted_close_return_percent,
+            )
+            for point in path_result.points
+        ]
+        transfer_learning = None
+        if HAS_TORCH:
+            probe = LSTMForecastModel(epochs=8, fine_tune_epochs=3)
+            try:
+                sample = min(len(selected_dataset.targets), 120)
+                probe.fit(selected_dataset.values[-sample:], selected_dataset.targets[-sample:])
+                timing = probe.last_timing
+                transfer_learning = TransferLearningSummary(
+                    available=timing.available,
+                    from_scratch_seconds=timing.from_scratch_seconds,
+                    fine_tune_seconds=timing.fine_tune_seconds,
+                    speedup_percent=timing.speedup_percent,
+                    message=timing.message,
+                )
+            except Exception:
+                transfer_learning = TransferLearningSummary(
+                    available=False,
+                    message="LSTM transfer-learning probe failed for this run.",
+                )
+        else:
+            transfer_learning = TransferLearningSummary(
+                available=False,
+                message="Install optional backend extra `lstm` (PyTorch) to enable LSTM timing.",
+            )
+
         forecast = ForecastResponse(
             symbol=symbol,
             as_of_date=records[-1].trading_date,
@@ -798,12 +842,28 @@ class ForecastService:
                 message=drift.message,
             ),
             regime_calibration=_regime_calibration_entries(selected.evaluation, close),
+            path_7d=path_7d,
+            transfer_learning=transfer_learning,
             signal_status=signal_status,
             metrics=metrics,
         )
         saved = to_response(await self.forecast_repository.save(forecast))
         await self._log_experiment(saved)
         return saved
+
+    async def build_report(self, raw_symbol: str) -> FinancialReportResponse:
+        symbol = normalize_symbol(raw_symbol)
+        forecast = await self.get_latest(symbol)
+        if forecast is None:
+            forecast = await self.train_and_forecast(symbol)
+        articles, _ = await self._load_news(symbol)
+        markdown = build_financial_report_markdown(forecast, articles or [])
+        return FinancialReportResponse(
+            symbol=symbol,
+            markdown=markdown,
+            html=markdown_to_simple_html(markdown),
+            generated_at=datetime.now(UTC),
+        )
 
     async def simulate_portfolio(
         self,

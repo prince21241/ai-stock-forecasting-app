@@ -142,6 +142,22 @@ class DriftSummary(BaseModel):
     message: str
 
 
+class PathDayForecast(BaseModel):
+    day: int = Field(ge=1, le=7)
+    predicted_open: float = Field(gt=0)
+    predicted_close: float = Field(gt=0)
+    predicted_open_return_percent: float
+    predicted_close_return_percent: float
+
+
+class TransferLearningSummary(BaseModel):
+    available: bool
+    from_scratch_seconds: float | None = None
+    fine_tune_seconds: float | None = None
+    speedup_percent: float | None = None
+    message: str
+
+
 class ForecastResponse(BaseModel):
     id: int | None = None
     symbol: str
@@ -169,6 +185,8 @@ class ForecastResponse(BaseModel):
     drift: DriftSummary | None = None
     regime_calibration: list[RegimeCalibrationEntry] = Field(default_factory=list)
     context_features_used: bool = False
+    path_7d: list[PathDayForecast] = Field(default_factory=list)
+    transfer_learning: TransferLearningSummary | None = None
     signal_status: Literal["qualified", "no_signal"]
     metrics: ForecastMetrics
     disclaimer: str = (
@@ -182,6 +200,29 @@ class ForecastHistoryResponse(BaseModel):
     symbol: str
     count: int
     data: list[ForecastResponse]
+
+
+class FinancialReportResponse(BaseModel):
+    symbol: str
+    markdown: str
+    html: str
+    generated_at: datetime
+
+
+class BatchSyncRequest(BaseModel):
+    symbols: list[str] = Field(min_length=1, max_length=20)
+
+
+class BatchSyncItem(BaseModel):
+    symbol: str
+    ok: bool
+    inserted_or_updated_records: int = 0
+    detail: str = ""
+
+
+class BatchSyncResponse(BaseModel):
+    count: int
+    data: list[BatchSyncItem]
 
 
 class RankRequest(BaseModel):

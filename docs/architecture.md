@@ -1,14 +1,80 @@
-# Phase 1 architecture
+# Architecture (current)
+
+## System diagram
+
+```mermaid
+flowchart TB
+  subgraph config["Config (local, gitignored)"]
+    ENV[".env<br/>ALPHA_VANTAGE_API_KEY<br/>DATABASE_URL · REDIS_URL<br/>CLERK_JWKS_URL (optional)"]
+    FEENV["frontend/.env<br/>VITE_API_BASE_URL · VITE_CLERK_PUBLISHABLE_KEY"]
+  end
+
+  subgraph browser["Browser :5173"]
+    Welcome["WelcomePage<br/>frontend/src/pages/WelcomePage.tsx"]
+    Dashboard["React Dashboard<br/>frontend/src/pages/Dashboard.tsx"]
+    APIClient["API client<br/>frontend/src/api/stocks.ts"]
+    Welcome --> Dashboard
+    Dashboard --> APIClient
+  end
+
+  subgraph backend["FastAPI :8000 /api/v1"]
+    Routes["Routes<br/>stocks · forecasts · news · health"]
+    StockSvc["StockService<br/>backend/app/services/stock_service.py"]
+    ForecastSvc["ForecastService<br/>+ path · report · optional LSTM"]
+    NewsSvc["NewsService<br/>backend/app/services/news_service.py"]
+    AVClient["AlphaVantageClient<br/>backend/app/services/alpha_vantage.py"]
+    AVNews["AlphaVantageNewsClient<br/>backend/app/services/alpha_vantage_news.py"]
+    Repo["StockRepository<br/>backend/app/repositories/stock_repository.py"]
+    Auth["Optional Clerk JWT<br/>app/api/deps.py"]
+    Cache["CacheService<br/>optional 5-min Redis cache"]
+
+    Routes --> StockSvc
+    Routes --> ForecastSvc
+    Routes --> NewsSvc
+    Routes --> Auth
+    StockSvc --> AVClient
+    StockSvc --> Repo
+    StockSvc --> Cache
+    ForecastSvc --> Repo
+    NewsSvc --> AVNews
+    NewsSvc --> Cache
+  end
+
+  subgraph external["External services"]
+    AV["Alpha Vantage API<br/>TIME_SERIES_DAILY · NEWS_SENTIMENT"]
+  end
+
+  subgraph storage["Storage"]
+    SQLite[("SQLite<br/>stock_agent_ops.db<br/>prices · forecast_runs")]
+    Redis[("Redis :6379<br/>optional read cache")]
+  end
+
+  FEENV -.-> APIClient
+  ENV -.-> backend
+  APIClient -->|"Sync / Load / Train / News"| Routes
+  AVClient -->|"apikey from .env"| AV
+  AVNews --> AV
+  Repo --> SQLite
+  Cache --> Redis
+```
+
+**Security note:** The Alpha Vantage key lives in backend `.env` only. The frontend never calls Alpha Vantage directly.
+
+## Local run (no Docker)
 
 ```text
-Browser (React/Vite :5173)
-          |
-          v
-FastAPI /api/v1 (:8000) -----> Alpha Vantage TIME_SERIES_DAILY
-          |
-          +-----> Redis (:6379), five-minute read cache
-          |
-          +-----> SQLite file, durable normalized prices
+Terminal 1: uvicorn app.main:app --app-dir backend --reload --port 8000
+Terminal 2: npm run dev  (from frontend/)
+Open:       http://localhost:5173
+```
+
+SQLite is built into Python. Redis is optional — reads fall back to SQLite when Redis is unavailable.
+
+## Docker run (optional)
+
+```text
+docker compose up --build
+  redis + backend (SQLite volume) + frontend
 ```
 
 The API also calls Alpha Vantage `NEWS_SENTIMENT` for ticker-specific headlines. Normalized news
@@ -36,3 +102,8 @@ Forecast results are stored in `forecast_runs`, including the input cutoff date,
 prediction, validation metrics, and quality status. The quality gate requires the model to beat the
 zero-return baseline and reach at least 55% directional accuracy; failing runs remain visible as
 `no_signal` for auditability rather than being presented as actionable predictions.
+
+Phase 4 persists a 7-day open/close path with each train, serves a deterministic markdown/HTML
+research report from the latest forecast plus news, optionally times an LSTM fine-tune versus
+scratch path when PyTorch is installed, and can require Clerk Bearer JWTs on mutating routes when
+`CLERK_JWKS_URL` is configured.

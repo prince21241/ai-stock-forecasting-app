@@ -4,17 +4,73 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import require_clerk_user
 from app.db.session import get_db
 from app.repositories.stock_repository import StockRepository
-from app.schemas.stock import StockLatestResponse, StockListResponse, StockSyncResponse
+from app.schemas.stock import (
+    BatchSyncItem,
+    BatchSyncRequest,
+    BatchSyncResponse,
+    StockLatestResponse,
+    StockListResponse,
+    StockSyncResponse,
+)
 from app.services.stock_service import StockService
 
 router = APIRouter(prefix="/stocks", tags=["stocks"])
+
+CONTEXT_SYMBOLS = ("SPY", "QQQ", "VIX")
 
 
 def service(request: Request, db: AsyncSession) -> StockService:
     return StockService(
         StockRepository(db), request.app.state.alpha_vantage, request.app.state.cache
+    )
+
+
+@router.post(
+    "/sync-batch",
+    response_model=BatchSyncResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Synchronize multiple symbols",
+)
+async def sync_batch(
+    payload: BatchSyncRequest,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[str | None, Depends(require_clerk_user)],
+) -> BatchSyncResponse:
+    results: list[BatchSyncItem] = []
+    for symbol in payload.symbols:
+        try:
+            sync = await service(request, db).sync(symbol)
+            results.append(
+                BatchSyncItem(
+                    symbol=sync.symbol,
+                    ok=True,
+                    inserted_or_updated_records=sync.inserted_or_updated_records,
+                    detail="synced",
+                )
+            )
+        except Exception as exc:
+            results.append(
+                BatchSyncItem(symbol=symbol.upper(), ok=False, detail=str(exc))
+            )
+    return BatchSyncResponse(count=len(results), data=results)
+
+
+@router.post(
+    "/sync-context",
+    response_model=BatchSyncResponse,
+    summary="Synchronize SPY/QQQ/VIX context symbols",
+)
+async def sync_context(
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[str | None, Depends(require_clerk_user)],
+) -> BatchSyncResponse:
+    return await sync_batch(
+        BatchSyncRequest(symbols=list(CONTEXT_SYMBOLS)), request, db, _
     )
 
 
@@ -26,7 +82,10 @@ def service(request: Request, db: AsyncSession) -> StockService:
     description="Fetches Alpha Vantage daily prices and idempotently stores them in SQLite.",
 )
 async def sync_stock(
-    symbol: str, request: Request, db: Annotated[AsyncSession, Depends(get_db)]
+    symbol: str,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[str | None, Depends(require_clerk_user)],
 ) -> StockSyncResponse:
     return await service(request, db).sync(symbol)
 

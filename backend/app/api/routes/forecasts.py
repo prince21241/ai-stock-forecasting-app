@@ -3,12 +3,14 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import require_clerk_user
 from app.db.session import get_db
 from app.repositories.experiment_repository import ExperimentRepository
 from app.repositories.forecast_repository import ForecastRepository
 from app.repositories.stock_repository import StockRepository
 from app.schemas.forecast import (
     ExperimentListResponse,
+    FinancialReportResponse,
     ForecastHistoryResponse,
     ForecastResponse,
     PortfolioSimRequest,
@@ -38,6 +40,7 @@ async def rank_forecasts(
     payload: RankRequest,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[str | None, Depends(require_clerk_user)],
 ) -> RankResponse:
     return await service(request, db).rank_symbols(payload.symbols, retrain=payload.retrain)
 
@@ -47,6 +50,7 @@ async def retrain_forecasts(
     payload: RetrainRequest,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[str | None, Depends(require_clerk_user)],
 ) -> RetrainResponse:
     return await service(request, db).retrain_symbols(payload.symbols)
 
@@ -56,6 +60,7 @@ async def portfolio_simulation(
     payload: PortfolioSimRequest,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[str | None, Depends(require_clerk_user)],
 ) -> PortfolioSimResponse:
     return await service(request, db).simulate_portfolio(
         payload.symbols,
@@ -79,9 +84,22 @@ async def train_forecast(
     symbol: str,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
+    _: Annotated[str | None, Depends(require_clerk_user)],
 ) -> ForecastResponse:
     try:
         return await service(request, db).train_and_forecast(symbol)
+    except InsufficientForecastDataError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/{symbol}/report", response_model=FinancialReportResponse)
+async def financial_report(
+    symbol: str,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> FinancialReportResponse:
+    try:
+        return await service(request, db).build_report(symbol)
     except InsufficientForecastDataError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

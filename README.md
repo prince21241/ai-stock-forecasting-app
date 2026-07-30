@@ -1,21 +1,22 @@
 # Stock Agent Ops
 
-**AI-Driven Forecasting & Multi-Agent Platform — Phase 3 experimental ML**
+**AI-Driven Forecasting & Multi-Agent Platform — Phase 4 research console**
 
 Stock Agent Ops is a modular full-stack application for synchronizing Alpha Vantage daily stock
 prices, storing them idempotently in SQLite, serving them through FastAPI, optionally caching reads
 in Redis, and displaying stored data, experimental forecasts, and ticker-specific news in a React
 dashboard.
 
-Phase 2 adds an experimental, user-triggered next-trading-day forecast with walk-forward
-evaluation, optional news-sentiment features, automatic selection between ridge regression and
-LightGBM, volatility regime gating, and a strategy-versus-buy-and-hold backtest. AI agents,
-automated reports, MLflow, Feast, Kubernetes, Terraform, AWS, and OpenAI integrations are not
-implemented.
+Phases 2–3 cover user-triggered walk-forward forecasting, sentiment features, multi-horizon
+targets, conformal intervals, ensembles, watchlist ranking, and portfolio simulation. Phase 4 adds
+a 7-day open/close path on the chart, deterministic financial research reports, optional LSTM
+timing (`pip install -e ".[lstm]"`), richer experiment comparison, context sync for SPY/QQQ/VIX,
+and optional Clerk JWT verification on mutating API routes when `CLERK_JWKS_URL` is set. AI agents,
+MLflow, Feast, Kubernetes, Terraform, AWS, and OpenAI integrations are not implemented.
 
 ## Architecture and stack
 
-The React/Vite dashboard calls a FastAPI API. Synchronization requests fetch `TIME_SERIES_DAILY` data from Alpha Vantage, normalize prices as decimal values, and upsert them into SQLite. Read responses are cached in Redis for five minutes when Redis is available; Redis failures do not block SQLite reads. The dashboard uses a teal ops console layout with watchlist favorites (Clerk metadata when signed in), live health status, forecast signal/horizons panels, and a close-price chart with prediction range. See [docs/architecture.md](docs/architecture.md).
+The React/Vite dashboard calls a FastAPI API. Synchronization requests fetch `TIME_SERIES_DAILY` data from Alpha Vantage, normalize prices as decimal values, and upsert them into SQLite. Read responses are cached in Redis for five minutes when Redis is available; Redis failures do not block SQLite reads. The dashboard uses a teal ops console layout with watchlist favorites (Clerk metadata when signed in), live health status, forecast signal/horizons panels, a chart with prediction range plus optional 7-day path, financial reports, and watchlist rank/portfolio/experiments controls. See [docs/architecture.md](docs/architecture.md).
 
 - Python 3.12, FastAPI, Pydantic v2, HTTPX, LightGBM
 - SQLAlchemy 2 async, aiosqlite, SQLite, Alembic
@@ -157,32 +158,27 @@ curl -X POST http://localhost:8000/api/v1/forecasts/rank -H "Content-Type: appli
 curl -X POST http://localhost:8000/api/v1/forecasts/retrain -H "Content-Type: application/json" -d "{\"symbols\":[\"AAPL\"]}"
 curl -X POST http://localhost:8000/api/v1/forecasts/portfolio -H "Content-Type: application/json" -d "{\"symbols\":[\"AAPL\",\"MSFT\"],\"transaction_cost_bps\":5}"
 curl "http://localhost:8000/api/v1/forecasts/experiments?limit=20"
+curl "http://localhost:8000/api/v1/forecasts/AAPL/report"
+curl -X POST http://localhost:8000/api/v1/stocks/sync-context
 curl "http://localhost:8000/api/v1/news/AAPL?limit=10"
 ```
 
 Daily sync defaults to Alpha Vantage `outputsize=full` (`ALPHA_VANTAGE_OUTPUTSIZE`) so walk-forward
-evaluation can use longer histories than the compact ~100-bar feed. The forecast still requires at
-least 100 stored daily records. Training optionally loads context features when SPY/QQQ/VIX prices
-are stored locally and when treasury/earnings endpoints succeed; options IV is a reserved zero proxy
-until a reliable free source is wired. Feature sets compared include price-only, sentiment, context,
-and combined variants; the lowest walk-forward MAE wins. Ridge regression and LightGBM (plus Phase 3
-baselines/ensemble/regime models) are evaluated together. Calibrated up-probabilities use walk-forward
-Platt scaling with Brier score, overall reliability bins, and separate reliability curves by volatility
-regime when enough samples exist. Horizons include 1d/5d/20d returns, next-day volatility,
-risk-adjusted return, 5-day +1% threshold hit, and next-5d max drawdown. A 20-day realized-volatility
-regime is detected on each train; high-volatility regimes force `no_signal` even when walk-forward
-metrics would otherwise qualify. A walk-forward long/flat strategy backtest (Sharpe, drawdown, hit
-rate, equity curve versus buy-and-hold) is persisted with each run. Watchlist portfolio simulation
-(`POST /forecasts/portfolio`) allocates across positive walk-forward signals with transaction costs.
-Each train also writes an experiment row (params, MAE, Brier, strategy Sharpe) queryable via
-`GET /forecasts/experiments`. The dashboard shows predicted return and price, conformal range,
-direction estimate, walk-forward metrics, evaluation panels, and disclosure. A forecast is marked
-`qualified` only when it beats the baseline, achieves at least 55% directional accuracy, and is not
-regime- or drift-gated; otherwise it is marked `no_signal`.
+evaluation can use longer histories than the compact ~100-bar feed. Training also builds a **7-day
+open/close path**, optional **LSTM transfer-learning timing** when PyTorch is installed
+(`pip install -e ".[lstm]"`), and a deterministic **financial report** endpoint. Context helpers
+sync `SPY`/`QQQ`/`VIX` via `POST /stocks/sync-context`. When `CLERK_JWKS_URL` is set, mutating
+forecast/stock routes require a Clerk Bearer JWT; leave it empty for local educational mode.
 
-The news endpoint uses Alpha Vantage `NEWS_SENTIMENT`, requests the latest ticker-specific articles,
-and caches normalized results for five minutes. News contains provider-generated sentiment and must
-not be interpreted as an application trading recommendation.
+### Deploy with Docker
+
+```bash
+docker compose up --build
+```
+
+This starts Redis, the FastAPI backend (migrates on container start), and the Vite frontend preview.
+Set `ALPHA_VANTAGE_API_KEY` and `VITE_CLERK_PUBLISHABLE_KEY` in `.env` before building. For enforced
+API auth, also set `CLERK_JWKS_URL` to your Clerk JWKS endpoint.
 
 The list endpoint also accepts ISO `start_date` and `end_date`. `limit` must be 1–5000. Supported symbols contain 1–15 letters, digits, periods, or hyphens.
 
@@ -211,7 +207,7 @@ Validate Compose configuration with `docker compose config`.
 - **Sync reports a missing key:** set a real `ALPHA_VANTAGE_API_KEY` in `.env` and recreate the backend container.
 - **HTTP 429:** Alpha Vantage has throttled the key. Wait for the provider window to reset.
 - **No stored records (404):** synchronize the symbol first and verify that the expected `stock_agent_ops.db` file is in use.
-- **Forecast 500 / missing column:** run `alembic upgrade head` from `backend/` so the repo-root SQLite file gets migration `0007+`.
+- **Forecast 500 / missing column:** run `alembic upgrade head` from `backend/` so the repo-root SQLite file gets migration `0008+` (path and transfer-learning columns).
 - **Redis shows unavailable:** reads continue from SQLite. Start Redis only if local caching is desired.
 - **Port already in use:** stop the conflicting local service or change the published host-side port.
 - **Database startup failure:** rerun `alembic upgrade head` and confirm the project directory is writable.
@@ -220,11 +216,15 @@ Validate Compose configuration with `docker compose config`.
 
 - Only Alpha Vantage daily adjusted-independent OHLCV ingestion is supported.
 - Provider history and request frequency depend on the Alpha Vantage plan.
-- Authentication uses Clerk on the React dashboard (`Sign in` / `Sign up` / profile). Backend
-  authorization, streaming updates, and background scheduling are not implemented.
+- Clerk signs users into the React dashboard. When `CLERK_JWKS_URL` is set, mutating stock/forecast
+  routes require a valid Bearer JWT; leave it empty for local educational mode. Streaming updates
+  and background scheduling are not implemented.
 - Synchronization is user-triggered and runs within the HTTP request.
-- The dashboard visualizes up to 500 stored daily records as an interactive candlestick and volume chart, with 1-month through all-history range controls.
+- The dashboard loads up to 5000 stored daily bars for the candlestick chart, with 1D through ALL
+  range controls including full-history view.
 - News availability, depth, sentiment labels, and request frequency depend on Alpha Vantage.
+- Optional LSTM timing requires the `lstm` extra (`torch`); without it, training still succeeds and
+  reports that the LSTM path is unavailable.
 
 See [docs/roadmap.md](docs/roadmap.md) for future phases. Forecasting is experimental; agent
 capabilities remain future work.

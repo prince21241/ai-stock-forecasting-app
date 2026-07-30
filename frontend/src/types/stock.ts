@@ -189,7 +189,44 @@ export interface ForecastResponse {
   volatility_model?: VolatilityModelSummary | null;
   drift?: DriftSummary | null;
   regime_calibration?: RegimeCalibrationEntry[];
+  path_7d?: PathDayForecast[];
+  transfer_learning?: TransferLearningSummary | null;
   metrics: ForecastMetrics;
+}
+
+export interface PathDayForecast {
+  day: number;
+  predicted_open: number;
+  predicted_close: number;
+  predicted_open_return_percent: number;
+  predicted_close_return_percent: number;
+}
+
+export interface TransferLearningSummary {
+  available: boolean;
+  from_scratch_seconds?: number | null;
+  fine_tune_seconds?: number | null;
+  speedup_percent?: number | null;
+  message: string;
+}
+
+export interface FinancialReportResponse {
+  symbol: string;
+  markdown: string;
+  html: string;
+  generated_at: string;
+}
+
+export interface BatchSyncItem {
+  symbol: string;
+  ok: boolean;
+  inserted_or_updated_records: number;
+  detail: string;
+}
+
+export interface BatchSyncResponse {
+  count: number;
+  data: BatchSyncItem[];
 }
 
 export interface ForecastHistoryResponse {

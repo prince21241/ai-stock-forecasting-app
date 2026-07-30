@@ -14,9 +14,11 @@ from app.schemas.forecast import (
     ForecastResponse,
     HorizonForecast,
     ModelComparisonEntry,
+    PathDayForecast,
     RegimeCalibrationEntry,
     RegimeSummary,
     SentimentComparison,
+    TransferLearningSummary,
     VolatilityModelSummary,
 )
 
@@ -74,6 +76,15 @@ def to_response(run: ForecastRun) -> ForecastResponse:
         RegimeCalibrationEntry.model_validate(entry)
         for entry in json.loads(getattr(run, "regime_calibration_json", None) or "[]")
     ]
+    path_7d = [
+        PathDayForecast.model_validate(entry)
+        for entry in json.loads(getattr(run, "path_7d_json", None) or "[]")
+    ]
+    transfer_learning = (
+        TransferLearningSummary.model_validate(json.loads(run.transfer_learning_json))
+        if getattr(run, "transfer_learning_json", None)
+        else None
+    )
     return ForecastResponse(
         id=run.id,
         symbol=run.symbol,
@@ -101,6 +112,8 @@ def to_response(run: ForecastRun) -> ForecastResponse:
         volatility_model=volatility_model,
         drift=drift,
         regime_calibration=regime_calibration,
+        path_7d=path_7d,
+        transfer_learning=transfer_learning,
         signal_status=run.signal_status,
         metrics=ForecastMetrics(
             model_mae_percent=run.model_mae_percent,
@@ -136,6 +149,8 @@ class ForecastRepository:
                 "volatility_model",
                 "drift",
                 "regime_calibration",
+                "path_7d",
+                "transfer_learning",
             }
         )
         values.update(forecast.metrics.model_dump(exclude={"brier_score"}))
@@ -179,6 +194,14 @@ class ForecastRepository:
         )
         values["regime_calibration_json"] = json.dumps(
             [entry.model_dump(mode="json") for entry in forecast.regime_calibration]
+        )
+        values["path_7d_json"] = json.dumps(
+            [entry.model_dump(mode="json") for entry in forecast.path_7d]
+        )
+        values["transfer_learning_json"] = (
+            json.dumps(forecast.transfer_learning.model_dump(mode="json"))
+            if forecast.transfer_learning
+            else None
         )
         run = ForecastRun(**values)
         self.session.add(run)

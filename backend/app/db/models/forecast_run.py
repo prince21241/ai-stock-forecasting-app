@@ -54,6 +54,8 @@ class ForecastRun(Base):
     drift_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     regime_calibration_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     context_features_used: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    path_7d_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    transfer_learning_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     trained_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

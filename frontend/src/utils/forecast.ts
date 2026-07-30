@@ -16,6 +16,8 @@ export function normalizeForecast(forecast: ForecastResponse): ForecastResponse 
     volatility_model: forecast.volatility_model ?? null,
     drift: forecast.drift ?? null,
     regime_calibration: forecast.regime_calibration ?? [],
+    path_7d: forecast.path_7d ?? [],
+    transfer_learning: forecast.transfer_learning ?? null,
     metrics: {
       ...forecast.metrics,
       brier_score: forecast.metrics.brier_score ?? forecast.calibration?.brier_score ?? null,

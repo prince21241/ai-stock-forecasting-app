@@ -1,4 +1,5 @@
-import { Show, SignInButton, SignOutButton, SignUpButton, UserButton, useUser } from "@clerk/react";
+import { Show, SignOutButton, UserButton, useUser } from "@clerk/react";
+import { Link } from "react-router-dom";
 
 const NAV_ITEMS = [
   { id: "overview", label: "Overview", href: "#overview" },
@@ -10,12 +11,13 @@ const NAV_ITEMS = [
 
 export function Header({ activeSection = "overview" }: { activeSection?: string }) {
   const { user } = useUser();
-  const displayName = user?.firstName || user?.username || user?.primaryEmailAddress?.emailAddress || "Account";
+  const displayName =
+    user?.firstName || user?.username || user?.primaryEmailAddress?.emailAddress || "Account";
 
   return (
     <header className="ops-header">
       <div className="ops-header-row">
-        <a className="ops-brand" href="#overview" aria-label="Stock Agent Ops home">
+        <Link className="ops-brand" to="/dashboard" aria-label="Stock Agent Ops dashboard">
           <span className="ops-brand-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2">
               <path d="M3 16l5-5 4 4 8-9" />
@@ -23,7 +25,7 @@ export function Header({ activeSection = "overview" }: { activeSection?: string 
             </svg>
           </span>
           <span>STOCK AGENT OPS</span>
-        </a>
+        </Link>
 
         <nav className="ops-nav" aria-label="Primary">
           {NAV_ITEMS.map((item) => (
@@ -38,16 +40,6 @@ export function Header({ activeSection = "overview" }: { activeSection?: string 
         </nav>
 
         <div className="ops-user">
-          <Show when="signed-out">
-            <div className="auth-controls">
-              <SignInButton mode="modal">
-                <button type="button" className="btn ghost compact">Sign in</button>
-              </SignInButton>
-              <SignUpButton mode="modal">
-                <button type="button" className="btn solid compact">Sign up</button>
-              </SignUpButton>
-            </div>
-          </Show>
           <Show when="signed-in">
             <div className="ops-user-chip">
               <UserButton />

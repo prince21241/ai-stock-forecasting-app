@@ -73,8 +73,11 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title=settings.app_name,
-    description="Stock data foundation with experimental Phase 3 forecasting and evaluation.",
-    version="0.3.0",
+    description=(
+        "Stock data foundation with experimental forecasting, path reports, "
+        "and optional Clerk JWT auth."
+    ),
+    version="0.4.0",
     lifespan=lifespan,
 )
 if settings.debug:

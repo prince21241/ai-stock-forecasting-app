@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     cache_ttl_seconds: int = 300
     redis_timeout_seconds: float = 0.25
     alpha_vantage_timeout_seconds: float = 15.0
+    clerk_jwks_url: str = ""
+    clerk_audience: str = ""
+    enable_lstm: bool = True
 
     @field_validator("database_url", mode="after")
     @classmethod

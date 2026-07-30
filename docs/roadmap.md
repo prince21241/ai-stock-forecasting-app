@@ -29,7 +29,7 @@ The model requires at least 100 stored daily records. Prefer full-history sync s
 windows are longer than Alpha Vantage's compact feed. It is an educational experiment, is not
 automatically retrained, and does not provide investment advice or guaranteed probabilities.
 
-## Phase 3 — advanced experimental ML (current)
+## Phase 3 — advanced experimental ML (complete)
 
 - Feature importance / explainability for the selected model
 - Walk-forward conformal prediction intervals for price ranges
@@ -47,14 +47,22 @@ automatically retrained, and does not provide investment advice or guaranteed pr
 - Walk-forward watchlist portfolio simulation with transaction costs (`POST /forecasts/portfolio`)
 - Experiment tracking table for params / MAE / Brier / Sharpe (`GET /forecasts/experiments`)
 
-The model requires at least 100 stored daily records. Full history sync is preferred so evaluation
-windows are longer than compact (~100 bar) feeds. It is an educational experiment and does not
-provide investment advice.
+## Phase 4 — path, reports, LSTM option, auth hardening (complete)
+
+- 7-day open/close path forecast persisted with each train and drawn on the chart
+- Deterministic financial research report (`GET /forecasts/{symbol}/report`) from forecast + news
+- Optional PyTorch LSTM with measured fine-tune vs scratch timing (`pip install -e ".[lstm]"`)
+- Richer experiment comparison UI (date/model/MAE/Brier/Sharpe/signal)
+- One-click SPY/QQQ/VIX context sync (`POST /stocks/sync-context`)
+- Full-history chart range (`ALL`) and longer price loads (up to 5000 bars)
+- Watchlist ops loop: rank → portfolio sim → experiments
+- Optional Clerk JWT verification when `CLERK_JWKS_URL` is set
+- Docker Compose deploy path with Clerk/API build args
 
 ## Future phases (not implemented)
 
-- Feature-store decisions and richer options IV ingestion
-- Multi-agent orchestration and approval workflows
-- Production observability, cloud infrastructure, and deployment
+- Feature-store / MLflow-equivalent cloud tracking
+- Multi-agent orchestration (LangGraph/Bedrock) and approval workflows
+- Production observability and managed cloud infrastructure (EKS/Terraform)
 
 Future work must be designed and validated separately. The application must not represent these capabilities as available until they are implemented and tested.

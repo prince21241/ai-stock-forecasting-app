@@ -1,11 +1,15 @@
-﻿import { useEffect, useState } from "react";
+﻿import { useAuth } from "@clerk/react";
+import { useEffect, useState } from "react";
+import { setAuthTokenGetter } from "../api/authToken";
 import {
   loadExperiments,
+  loadFinancialReport,
   loadForecastHistory,
   loadStockData,
   loadStockNews,
   rankForecasts,
   simulatePortfolio,
+  synchronizeContext,
   synchronizeStock,
   trainForecast,
 } from "../api/stocks";
@@ -18,6 +22,7 @@ import { HorizonsPanel } from "../components/HorizonsPanel";
 import { LoadingState } from "../components/LoadingState";
 import { MetricCards } from "../components/MetricCards";
 import { RankingPanel } from "../components/RankingPanel";
+import { ReportPanel } from "../components/ReportPanel";
 import { SignalPanel } from "../components/SignalPanel";
 import { StatusBar } from "../components/StatusBar";
 import { StockChart } from "../components/StockChart";
@@ -27,6 +32,7 @@ import { WatchlistPanel, type WatchlistQuote } from "../components/WatchlistPane
 import { useWatchlist } from "../hooks/useWatchlist";
 import type {
   ExperimentRun,
+  FinancialReportResponse,
   ForecastResponse,
   NewsArticle,
   PortfolioSimResponse,
@@ -36,6 +42,7 @@ import type {
 import { dailyChangePercent } from "../utils/market";
 
 export function Dashboard() {
+  const { getToken } = useAuth();
   const [symbol, setSymbol] = useState("AAPL");
   const [result, setResult] = useState<StockListResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -50,7 +57,21 @@ export function Dashboard() {
   const [ranking, setRanking] = useState<RankedSymbol[]>([]);
   const [portfolio, setPortfolio] = useState<PortfolioSimResponse | null>(null);
   const [experiments, setExperiments] = useState<ExperimentRun[]>([]);
+  const [report, setReport] = useState<FinancialReportResponse | null>(null);
   const { favorites, isFavorite, toggleFavorite } = useWatchlist();
+
+  useEffect(() => {
+    setAuthTokenGetter(() => getToken());
+    return () => {
+      setAuthTokenGetter(null);
+    };
+  }, [getToken]);
+
+  useEffect(() => {
+    void selectSymbol("AAPL");
+    // Warm the dashboard once on entry.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function rememberQuote(data: StockListResponse) {
     const ascending = [...data.data].sort((a, b) => a.trading_date.localeCompare(b.trading_date));
@@ -130,6 +151,37 @@ export function Dashboard() {
       }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "An unexpected error occurred.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function runSyncContext() {
+    setLoading(true);
+    setError("");
+    setSuccess("");
+    try {
+      const response = await synchronizeContext();
+      setLastSyncAt(new Date());
+      const okCount = response.data.filter((item) => item.ok).length;
+      setSuccess(`Context synchronized: ${okCount}/${response.count} symbols ok.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to sync context.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function runReport() {
+    setLoading(true);
+    setError("");
+    setSuccess("");
+    try {
+      const data = await loadFinancialReport(symbol.trim());
+      setReport(data);
+      setSuccess(`Financial report generated for ${data.symbol}.`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to generate report.");
     } finally {
       setLoading(false);
     }
@@ -239,6 +291,8 @@ export function Dashboard() {
           onSync={() => void run("sync")}
           onLoad={() => void run("load")}
           onTrain={() => void runForecast()}
+          onSyncContext={() => void runSyncContext()}
+          onReport={() => void runReport()}
         />
 
         {loading && <LoadingState />}
@@ -268,7 +322,7 @@ export function Dashboard() {
           </aside>
         </div>
 
-        <div className="ops-bottom">
+        <div className="ops-bottom" id="ops">
           <ForecastLab forecast={forecast} />
           <EvaluationPanel
             portfolio={portfolio}
@@ -276,6 +330,12 @@ export function Dashboard() {
             loading={loading}
             onSimulate={() => void runPortfolio()}
             onRefreshExperiments={() => void refreshExperiments()}
+            onRank={() => void runRanking()}
+          />
+          <ReportPanel
+            report={report}
+            loading={loading}
+            onGenerate={() => void runReport()}
           />
           <StockNews
             symbol={activeSymbol}
@@ -287,7 +347,7 @@ export function Dashboard() {
       </main>
       <footer className="ops-footer">
         <p>For educational and research use only. This application does not provide financial advice.</p>
-        <span>Stock Agent Ops · Phase 3 experimental ML</span>
+        <span>Stock Agent Ops · Phase 4 research console</span>
       </footer>
     </div>
   );

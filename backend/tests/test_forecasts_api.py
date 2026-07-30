@@ -61,6 +61,8 @@ async def test_train_forecast_returns_evaluation(
     assert "regime_calibration" in body
     assert body["context_features_used"] in {True, False}
     assert isinstance(body["regime_calibration"], list)
+    assert isinstance(body.get("path_7d"), list)
+    assert "transfer_learning" in body
     assert body["regime"] is not None
     assert body["regime"]["regime"] in {
         "insufficient_data",

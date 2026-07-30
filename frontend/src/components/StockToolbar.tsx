@@ -11,6 +11,8 @@ export function StockToolbar({
   onSync,
   onLoad,
   onTrain,
+  onSyncContext,
+  onReport,
 }: {
   symbol: string;
   favorites: string[];
@@ -21,6 +23,8 @@ export function StockToolbar({
   onSync: () => void;
   onLoad: () => void;
   onTrain: () => void;
+  onSyncContext: () => void;
+  onReport: () => void;
 }) {
   const normalized = symbol.trim().toUpperCase() || "—";
 
@@ -54,8 +58,10 @@ export function StockToolbar({
         </div>
         <div className="stock-actions">
           <button type="button" className="btn ghost" disabled={disabled || !symbol.trim()} onClick={onSync}>Sync</button>
+          <button type="button" className="btn ghost" disabled={disabled} onClick={onSyncContext}>Sync context</button>
           <button type="button" className="btn ghost" disabled={disabled || !symbol.trim()} onClick={onLoad}>Load</button>
           <button type="button" className="btn solid" disabled={disabled || !symbol.trim()} onClick={onTrain}>Train forecast</button>
+          <button type="button" className="btn ghost" disabled={disabled || !symbol.trim()} onClick={onReport}>Report</button>
         </div>
       </div>
     </div>

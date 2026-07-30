@@ -1,5 +1,7 @@
 import type {
+  BatchSyncResponse,
   ExperimentListResponse,
+  FinancialReportResponse,
   ForecastHistoryResponse,
   ForecastResponse,
   HealthResponse,
@@ -10,14 +12,21 @@ import type {
   StockSyncResponse,
 } from "../types/stock";
 import { normalizeForecast, normalizeForecastHistory } from "../utils/forecast";
+import { authHeaders } from "./authToken";
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, "")
-  ?? "/api/v1";
+const API_BASE_URL = (
+  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim().replace(/^\uFEFF/, "").replace(/\/$/, "")
+  || "/api/v1"
+);
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
+  const headers = {
+    ...(init?.headers ?? {}),
+    ...(await authHeaders()),
+  };
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, init);
+    response = await fetch(`${API_BASE_URL}${path}`, { ...init, headers });
   } catch {
     throw new Error("Unable to reach the API. Confirm that the backend is running.");
   }
@@ -42,8 +51,12 @@ export function synchronizeStock(symbol: string): Promise<StockSyncResponse> {
   return request(`/stocks/${encodeURIComponent(symbol)}/sync`, { method: "POST" });
 }
 
+export function synchronizeContext(): Promise<BatchSyncResponse> {
+  return request("/stocks/sync-context", { method: "POST" });
+}
+
 export function loadStockData(symbol: string): Promise<StockListResponse> {
-  return request(`/stocks/${encodeURIComponent(symbol)}?limit=2000&order=desc`);
+  return request(`/stocks/${encodeURIComponent(symbol)}?limit=5000&order=desc`);
 }
 
 export function trainForecast(symbol: string): Promise<ForecastResponse> {
@@ -56,6 +69,10 @@ export function loadForecastHistory(symbol: string): Promise<ForecastHistoryResp
   return request<ForecastHistoryResponse>(`/forecasts/${encodeURIComponent(symbol)}/history?limit=5`).then(
     normalizeForecastHistory,
   );
+}
+
+export function loadFinancialReport(symbol: string): Promise<FinancialReportResponse> {
+  return request(`/forecasts/${encodeURIComponent(symbol)}/report`);
 }
 
 export function loadStockNews(symbol: string): Promise<StockNewsResponse> {
