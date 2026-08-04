@@ -488,6 +488,47 @@ a { color: var(--teal); text-decoration: none; }
   background: linear-gradient(90deg, #b45309 40%, transparent 40%);
   background-size: 8px 3px;
 }
+.report-llm {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--teal) 28%, transparent);
+  background: color-mix(in srgb, var(--teal) 8%, transparent);
+}
+.report-llm-failed {
+  border-color: color-mix(in srgb, #b45309 35%, transparent);
+  background: color-mix(in srgb, #b45309 8%, transparent);
+}
+.report-llm-disabled {
+  border-color: color-mix(in srgb, var(--muted) 30%, transparent);
+  background: transparent;
+}
+.report-llm-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.report-llm-heading h4 {
+  margin: 0;
+  font-family: Sora, sans-serif;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.report-llm-heading span {
+  font-size: 11px;
+  color: var(--muted);
+}
+.report-llm-body {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+.report-llm-body.muted { color: var(--muted); }
+
 .report-html {
   max-height: 320px;
   overflow: auto;
@@ -622,6 +663,8 @@ a { color: var(--teal); text-decoration: none; }
   font-size: 12px;
 }
 .ranking-panel .symbol-cell { color: var(--teal); font-weight: 700; }
+.ranking-panel tr.rank-unavailable td { color: var(--muted); }
+.ranking-panel tr.rank-unavailable .symbol-cell { color: var(--muted); font-weight: 600; }
 
 .news-list {
   list-style: none;

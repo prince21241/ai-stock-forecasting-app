@@ -207,6 +207,11 @@ class FinancialReportResponse(BaseModel):
     markdown: str
     html: str
     generated_at: datetime
+    llm_brief: str | None = None
+    llm_status: Literal["available", "disabled", "failed"] = "disabled"
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    llm_message: str = ""
 
 
 class BatchSyncRequest(BaseModel):

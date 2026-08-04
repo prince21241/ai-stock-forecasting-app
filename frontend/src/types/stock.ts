@@ -215,6 +215,11 @@ export interface FinancialReportResponse {
   markdown: string;
   html: string;
   generated_at: string;
+  llm_brief?: string | null;
+  llm_status?: "available" | "disabled" | "failed";
+  llm_provider?: string | null;
+  llm_model?: string | null;
+  llm_message?: string;
 }
 
 export interface BatchSyncItem {

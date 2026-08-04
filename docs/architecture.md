@@ -107,3 +107,8 @@ Phase 4 persists a 7-day open/close path with each train, serves a deterministic
 research report from the latest forecast plus news, optionally times an LSTM fine-tune versus
 scratch path when PyTorch is installed, and can require Clerk Bearer JWTs on mutating routes when
 `CLERK_JWKS_URL` is configured.
+
+Phase 5 assigns watchlist ranks after sorting (so unavailable symbols no longer crash validation)
+and can optionally call OpenAI or Anthropic to write a short research brief that summarizes the
+deterministic report only. Without `LLM_PROVIDER` + `LLM_API_KEY`, report generation still
+returns the deterministic markdown/HTML with `llm_status=disabled`.

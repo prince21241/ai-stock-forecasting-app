@@ -4,6 +4,7 @@ from typing import Literal
 
 import numpy as np
 
+from app.core.config import get_settings
 from app.core.exceptions import MissingAPIKeyError
 from app.repositories.experiment_repository import ExperimentRepository, experiment_to_read
 from app.repositories.forecast_repository import ForecastRepository, to_response
@@ -67,6 +68,7 @@ from app.services.forecast_models.base import (
 )
 from app.services.forecast_models.lstm_model import HAS_TORCH, LSTMForecastModel
 from app.services.forecast_models.ridge import RidgeModelState
+from app.services.llm_brief_service import generate_research_brief
 from app.services.path_service import forecast_seven_day_path
 from app.services.portfolio_sim_service import (
     align_walk_forward_regimes,
@@ -858,11 +860,17 @@ class ForecastService:
             forecast = await self.train_and_forecast(symbol)
         articles, _ = await self._load_news(symbol)
         markdown = build_financial_report_markdown(forecast, articles or [])
+        llm = await generate_research_brief(markdown, get_settings())
         return FinancialReportResponse(
             symbol=symbol,
             markdown=markdown,
             html=markdown_to_simple_html(markdown),
             generated_at=datetime.now(UTC),
+            llm_brief=llm.brief,
+            llm_status=llm.status,
+            llm_provider=llm.provider,
+            llm_model=llm.model,
+            llm_message=llm.message,
         )
 
     async def simulate_portfolio(
@@ -941,7 +949,8 @@ class ForecastService:
         return ExperimentListResponse(count=len(data), data=data)
 
     async def rank_symbols(self, symbols: list[str], *, retrain: bool = False) -> RankResponse:
-        ranked: list[RankedSymbol] = []
+        # Build plain dicts first — RankedSymbol.rank is ge=1 and must be assigned after sort.
+        candidates: list[dict] = []
         for raw in symbols:
             symbol = normalize_symbol(raw)
             try:
@@ -951,46 +960,43 @@ class ForecastService:
                     else await self.get_latest(symbol)
                 )
             except InsufficientForecastDataError as exc:
-                ranked.append(
-                    RankedSymbol(
-                        symbol=symbol,
-                        rank=0,
-                        score=-999.0,
-                        signal_status="unavailable",
-                        reason=str(exc),
-                    )
+                candidates.append(
+                    {
+                        "symbol": symbol,
+                        "score": -999.0,
+                        "signal_status": "unavailable",
+                        "reason": str(exc),
+                    }
                 )
                 continue
             if forecast is None:
-                ranked.append(
-                    RankedSymbol(
-                        symbol=symbol,
-                        rank=0,
-                        score=-999.0,
-                        signal_status="unavailable",
-                        reason="No stored forecast; sync/train first or set retrain=true.",
-                    )
+                candidates.append(
+                    {
+                        "symbol": symbol,
+                        "score": -999.0,
+                        "signal_status": "unavailable",
+                        "reason": "No stored forecast; sync/train first or set retrain=true.",
+                    }
                 )
                 continue
             score, reason = _score_rank_candidate(forecast)
-            ranked.append(
-                RankedSymbol(
-                    symbol=symbol,
-                    rank=0,
-                    score=round(score, 4),
-                    signal_status=forecast.signal_status,
-                    predicted_return_percent=forecast.predicted_return_percent,
-                    probability_up_percent=forecast.probability_up_percent,
-                    model_name=forecast.model_name,
-                    regime=forecast.regime.regime if forecast.regime else None,
-                    drifted=forecast.drift.drifted if forecast.drift else None,
-                    reason=reason,
-                )
+            candidates.append(
+                {
+                    "symbol": symbol,
+                    "score": round(score, 4),
+                    "signal_status": forecast.signal_status,
+                    "predicted_return_percent": forecast.predicted_return_percent,
+                    "probability_up_percent": forecast.probability_up_percent,
+                    "model_name": forecast.model_name,
+                    "regime": forecast.regime.regime if forecast.regime else None,
+                    "drifted": forecast.drift.drifted if forecast.drift else None,
+                    "reason": reason,
+                }
             )
-        ranked.sort(key=lambda item: item.score, reverse=True)
+        candidates.sort(key=lambda item: item["score"], reverse=True)
         data = [
-            item.model_copy(update={"rank": index + 1})
-            for index, item in enumerate(ranked)
+            RankedSymbol(rank=index + 1, **candidate)
+            for index, candidate in enumerate(candidates)
         ]
         return RankResponse(count=len(data), retrain=retrain, data=data)
 

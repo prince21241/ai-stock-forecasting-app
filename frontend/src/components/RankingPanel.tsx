@@ -36,10 +36,16 @@ export function RankingPanel({
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.symbol} onClick={() => onSelect(row.symbol)} style={{ cursor: "pointer" }}>
+              <tr
+                key={row.symbol}
+                onClick={() => onSelect(row.symbol)}
+                style={{ cursor: "pointer" }}
+                className={row.signal_status === "unavailable" ? "rank-unavailable" : undefined}
+                title={row.reason}
+              >
                 <td>{row.rank}</td>
                 <td className="symbol-cell">{row.symbol}</td>
-                <td>{row.score.toFixed(2)}</td>
+                <td>{row.score <= -900 ? "—" : row.score.toFixed(2)}</td>
                 <td>
                   {row.signal_status}
                   {row.model_name ? ` · ${formatModelName(row.model_name)}` : ""}

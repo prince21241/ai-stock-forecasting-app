@@ -9,6 +9,8 @@ export function ReportPanel({
   loading: boolean;
   onGenerate: () => void;
 }) {
+  const llmStatus = report?.llm_status ?? "disabled";
+
   return (
     <section className="panel report-panel">
       <div className="panel-heading">
@@ -21,13 +23,34 @@ export function ReportPanel({
       </div>
       {!report ? (
         <p className="panel-empty">
-          Generate a markdown/HTML research report from the latest forecast, path, and news.
+          Generate a deterministic research report from the latest forecast, path, and news. When
+          configured, an optional LLM brief summarizes that report.
         </p>
       ) : (
-        <div
-          className="report-html"
-          dangerouslySetInnerHTML={{ __html: report.html }}
-        />
+        <>
+          <div className={`report-llm report-llm-${llmStatus}`}>
+            <div className="report-llm-heading">
+              <h4>AI research brief</h4>
+              <span>
+                {llmStatus === "available"
+                  ? `${report.llm_provider ?? "llm"} · ${report.llm_model ?? "model"}`
+                  : llmStatus}
+              </span>
+            </div>
+            {llmStatus === "available" && report.llm_brief ? (
+              <p className="report-llm-body">{report.llm_brief}</p>
+            ) : (
+              <p className="report-llm-body muted">
+                {report.llm_message ||
+                  "Set LLM_PROVIDER and LLM_API_KEY on the backend to enable an optional brief."}
+              </p>
+            )}
+          </div>
+          <div
+            className="report-html"
+            dangerouslySetInnerHTML={{ __html: report.html }}
+          />
+        </>
       )}
     </section>
   );

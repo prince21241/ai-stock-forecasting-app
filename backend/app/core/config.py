@@ -9,7 +9,15 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=("../.env", ".env"), extra="ignore", case_sensitive=False
+        env_file=(
+            str(REPO_ROOT / ".env"),
+            str(REPO_ROOT / "backend" / ".env"),
+            "../.env",
+            ".env",
+        ),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
     )
 
     app_name: str = "Stock Agent Ops"
@@ -28,6 +36,10 @@ class Settings(BaseSettings):
     clerk_jwks_url: str = ""
     clerk_audience: str = ""
     enable_lstm: bool = True
+    llm_provider: str = ""  # openai | anthropic | empty disables
+    llm_api_key: str = ""
+    llm_model: str = ""
+    llm_timeout_seconds: float = 30.0
 
     @field_validator("database_url", mode="after")
     @classmethod

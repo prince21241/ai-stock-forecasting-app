@@ -1,6 +1,6 @@
 # Stock Agent Ops
 
-**AI-Driven Forecasting & Multi-Agent Platform — Phase 4 research console**
+**AI-Driven Forecasting & Multi-Agent Platform — Phase 5 research console**
 
 Stock Agent Ops is a modular full-stack application for synchronizing Alpha Vantage daily stock
 prices, storing them idempotently in SQLite, serving them through FastAPI, optionally caching reads
@@ -11,8 +11,11 @@ Phases 2–3 cover user-triggered walk-forward forecasting, sentiment features, 
 targets, conformal intervals, ensembles, watchlist ranking, and portfolio simulation. Phase 4 adds
 a 7-day open/close path on the chart, deterministic financial research reports, optional LSTM
 timing (`pip install -e ".[lstm]"`), richer experiment comparison, context sync for SPY/QQQ/VIX,
-and optional Clerk JWT verification on mutating API routes when `CLERK_JWKS_URL` is set. AI agents,
-MLflow, Feast, Kubernetes, Terraform, AWS, and OpenAI integrations are not implemented.
+and optional Clerk JWT verification on mutating API routes when `CLERK_JWKS_URL` is set. Phase 5
+fixes watchlist ranking for unavailable symbols and adds an optional LLM research brief
+(`LLM_PROVIDER` + `LLM_API_KEY`) that summarizes the deterministic report only. Multi-agent
+orchestration, MLflow, Feast, Kubernetes, Terraform, and managed AWS infrastructure are not
+implemented.
 
 ## Architecture and stack
 
@@ -166,9 +169,11 @@ curl "http://localhost:8000/api/v1/news/AAPL?limit=10"
 Daily sync defaults to Alpha Vantage `outputsize=full` (`ALPHA_VANTAGE_OUTPUTSIZE`) so walk-forward
 evaluation can use longer histories than the compact ~100-bar feed. Training also builds a **7-day
 open/close path**, optional **LSTM transfer-learning timing** when PyTorch is installed
-(`pip install -e ".[lstm]"`), and a deterministic **financial report** endpoint. Context helpers
-sync `SPY`/`QQQ`/`VIX` via `POST /stocks/sync-context`. When `CLERK_JWKS_URL` is set, mutating
-forecast/stock routes require a Clerk Bearer JWT; leave it empty for local educational mode.
+(`pip install -e ".[lstm]"`), and a deterministic **financial report** endpoint. Optionally set
+`LLM_PROVIDER` to `openai` or `anthropic` plus `LLM_API_KEY` (and optional `LLM_MODEL`) to add a
+real LLM research brief that summarizes that deterministic report — never invents metrics. Context
+helpers sync `SPY`/`QQQ`/`VIX` via `POST /stocks/sync-context`. When `CLERK_JWKS_URL` is set,
+mutating forecast/stock routes require a Clerk Bearer JWT; leave it empty for local educational mode.
 
 ### Deploy with Docker
 
@@ -225,6 +230,9 @@ Validate Compose configuration with `docker compose config`.
 - News availability, depth, sentiment labels, and request frequency depend on Alpha Vantage.
 - Optional LSTM timing requires the `lstm` extra (`torch`); without it, training still succeeds and
   reports that the LSTM path is unavailable.
+- The financial report body is always deterministic. The optional LLM brief is disabled unless
+  `LLM_PROVIDER` and `LLM_API_KEY` are set; failures degrade to a status message without blocking
+  the deterministic report.
 
 See [docs/roadmap.md](docs/roadmap.md) for future phases. Forecasting is experimental; agent
 capabilities remain future work.

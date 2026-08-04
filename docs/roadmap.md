@@ -59,6 +59,13 @@ automatically retrained, and does not provide investment advice or guaranteed pr
 - Optional Clerk JWT verification when `CLERK_JWKS_URL` is set
 - Docker Compose deploy path with Clerk/API build args
 
+## Phase 5 — polish and optional LLM brief (complete)
+
+- Fix watchlist ranking crash for unavailable symbols (`rank` assigned after sort)
+- Ranking UX: unavailable rows muted with reason tooltip
+- Optional LLM research brief on top of the deterministic financial report
+  (`LLM_PROVIDER=openai|anthropic` + `LLM_API_KEY`; graceful disable/fail)
+
 ## Future phases (not implemented)
 
 - Feature-store / MLflow-equivalent cloud tracking
