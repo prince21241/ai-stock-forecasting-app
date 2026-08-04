@@ -5,7 +5,7 @@ from typing import Literal
 import numpy as np
 
 from app.core.config import get_settings
-from app.core.exceptions import MissingAPIKeyError
+from app.core.exceptions import AlphaVantageRateLimitError, MissingAPIKeyError
 from app.repositories.experiment_repository import ExperimentRepository, experiment_to_read
 from app.repositories.forecast_repository import ForecastRepository, to_response
 from app.repositories.stock_repository import StockRepository
@@ -379,7 +379,10 @@ class ForecastService:
             return None, False
         try:
             articles = await self.news_client.fetch(symbol, NEWS_FETCH_LIMIT)
-        except MissingAPIKeyError:
+        except (MissingAPIKeyError, AlphaVantageRateLimitError):
+            # Price-only train/report still works when news is unavailable or throttled.
+            return None, False
+        except Exception:
             return None, False
         return articles, bool(articles)
 

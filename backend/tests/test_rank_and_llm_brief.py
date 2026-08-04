@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.core.exceptions import AlphaVantageRateLimitError
 from app.schemas.forecast import RankedSymbol
 from app.services.forecast_service import ForecastService, InsufficientForecastDataError
 from app.services.llm_brief_service import generate_research_brief, resolve_llm_config
@@ -52,6 +53,22 @@ def test_resolve_llm_config_defaults_model() -> None:
     assert provider == "anthropic"
     assert key == "sk-test"
     assert "claude" in model
+
+
+@pytest.mark.asyncio
+async def test_load_news_degrades_on_rate_limit() -> None:
+    news_client = AsyncMock()
+    news_client.fetch = AsyncMock(
+        side_effect=AlphaVantageRateLimitError("Alpha Vantage news rate limit has been reached.")
+    )
+    service = ForecastService(
+        stock_repository=AsyncMock(),
+        forecast_repository=AsyncMock(),
+        news_client=news_client,
+    )
+    articles, available = await service._load_news("AAPL")
+    assert articles is None
+    assert available is False
 
 
 @pytest.mark.asyncio
