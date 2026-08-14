@@ -13,9 +13,11 @@ a 7-day open/close path on the chart, deterministic financial research reports, 
 timing (`pip install -e ".[lstm]"`), richer experiment comparison, context sync for SPY/QQQ/VIX,
 and optional Clerk JWT verification on mutating API routes when `CLERK_JWKS_URL` is set. Phase 5
 fixes watchlist ranking for unavailable symbols and adds an optional LLM research brief
-(`LLM_PROVIDER` + `LLM_API_KEY`) that summarizes the deterministic report only. Multi-agent
-orchestration, MLflow, Feast, Kubernetes, Terraform, and managed AWS infrastructure are not
-implemented.
+(`LLM_PROVIDER` + `LLM_API_KEY`) that summarizes the deterministic report only. Phase 6 adds
+free-tier providers (`groq`, `gemini`, `openrouter`) plus clearer quota/rate-limit messages.
+Phase 7 adds a watchlist rank explainer, risk-note rewrite, news digest, and ask-the-report Q&A,
+all grounded in app data only. Multi-agent orchestration, MLflow, Feast, Kubernetes, Terraform,
+and managed AWS infrastructure are not implemented.
 
 ## Architecture and stack
 
@@ -162,6 +164,7 @@ curl -X POST http://localhost:8000/api/v1/forecasts/retrain -H "Content-Type: ap
 curl -X POST http://localhost:8000/api/v1/forecasts/portfolio -H "Content-Type: application/json" -d "{\"symbols\":[\"AAPL\",\"MSFT\"],\"transaction_cost_bps\":5}"
 curl "http://localhost:8000/api/v1/forecasts/experiments?limit=20"
 curl "http://localhost:8000/api/v1/forecasts/AAPL/report"
+curl -X POST http://localhost:8000/api/v1/forecasts/AAPL/ask-report -H "Content-Type: application/json" -d "{\"question\":\"What is the signal status?\"}"
 curl -X POST http://localhost:8000/api/v1/stocks/sync-context
 curl "http://localhost:8000/api/v1/news/AAPL?limit=10"
 ```
@@ -170,8 +173,12 @@ Daily sync defaults to Alpha Vantage `outputsize=full` (`ALPHA_VANTAGE_OUTPUTSIZ
 evaluation can use longer histories than the compact ~100-bar feed. Training also builds a **7-day
 open/close path**, optional **LSTM transfer-learning timing** when PyTorch is installed
 (`pip install -e ".[lstm]"`), and a deterministic **financial report** endpoint. Optionally set
-`LLM_PROVIDER` to `openai` or `anthropic` plus `LLM_API_KEY` (and optional `LLM_MODEL`) to add a
-real LLM research brief that summarizes that deterministic report — never invents metrics. Context
+`LLM_PROVIDER` to `groq`, `gemini`, `openrouter`, `openai`, or `anthropic` plus `LLM_API_KEY`
+(and optional `LLM_MODEL`) to add a real LLM research brief that summarizes that deterministic
+report — never invents metrics. Groq and Gemini free tiers work without paid OpenAI credits.
+Leave `LLM_MODEL` empty to use the provider default. The same provider also powers the
+watchlist rank explainer, risk notes, news digest, and `POST /forecasts/{symbol}/ask-report`
+Q&A. Context
 helpers sync `SPY`/`QQQ`/`VIX` via `POST /stocks/sync-context`. When `CLERK_JWKS_URL` is set,
 mutating forecast/stock routes require a Clerk Bearer JWT; leave it empty for local educational mode.
 
@@ -231,8 +238,9 @@ Validate Compose configuration with `docker compose config`.
 - Optional LSTM timing requires the `lstm` extra (`torch`); without it, training still succeeds and
   reports that the LSTM path is unavailable.
 - The financial report body is always deterministic. The optional LLM brief is disabled unless
-  `LLM_PROVIDER` and `LLM_API_KEY` are set; failures degrade to a status message without blocking
-  the deterministic report.
+  `LLM_PROVIDER` and `LLM_API_KEY` are set (`groq`, `gemini`, `openrouter`, `openai`, or
+  `anthropic`); failures degrade to a friendly status message without blocking the deterministic
+  report.
 
 See [docs/roadmap.md](docs/roadmap.md) for future phases. Forecasting is experimental; agent
 capabilities remain future work.

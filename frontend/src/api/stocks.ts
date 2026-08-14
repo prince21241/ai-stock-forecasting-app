@@ -1,4 +1,5 @@
 import type {
+  AskReportResponse,
   BatchSyncResponse,
   ExperimentListResponse,
   FinancialReportResponse,
@@ -73,6 +74,14 @@ export function loadForecastHistory(symbol: string): Promise<ForecastHistoryResp
 
 export function loadFinancialReport(symbol: string): Promise<FinancialReportResponse> {
   return request(`/forecasts/${encodeURIComponent(symbol)}/report`);
+}
+
+export function askFinancialReport(symbol: string, question: string): Promise<AskReportResponse> {
+  return request(`/forecasts/${encodeURIComponent(symbol)}/ask-report`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question }),
+  });
 }
 
 export function loadStockNews(symbol: string): Promise<StockNewsResponse> {

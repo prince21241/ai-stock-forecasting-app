@@ -9,6 +9,8 @@ from app.repositories.experiment_repository import ExperimentRepository
 from app.repositories.forecast_repository import ForecastRepository
 from app.repositories.stock_repository import StockRepository
 from app.schemas.forecast import (
+    AskReportRequest,
+    AskReportResponse,
     ExperimentListResponse,
     FinancialReportResponse,
     ForecastHistoryResponse,
@@ -100,6 +102,19 @@ async def financial_report(
 ) -> FinancialReportResponse:
     try:
         return await service(request, db).build_report(symbol)
+    except InsufficientForecastDataError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/{symbol}/ask-report", response_model=AskReportResponse)
+async def ask_financial_report(
+    symbol: str,
+    payload: AskReportRequest,
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> AskReportResponse:
+    try:
+        return await service(request, db).ask_about_report(symbol, payload.question)
     except InsufficientForecastDataError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
