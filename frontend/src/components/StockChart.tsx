@@ -111,26 +111,26 @@ export function StockChart({
       width: container.clientWidth || container.parentElement?.clientWidth || 640,
       height: Math.max(container.clientHeight || 420, 420),
       layout: {
-        background: { type: ColorType.Solid, color: "#ffffff" },
-        textColor: "#6b7280",
+        background: { type: ColorType.Solid, color: "#152126" },
+        textColor: "#8b9ca3",
         fontFamily: "Plus Jakarta Sans, sans-serif",
       },
       grid: {
-        vertLines: { color: "#eef2f7" },
-        horzLines: { color: "#eef2f7" },
+        vertLines: { color: "#24353c" },
+        horzLines: { color: "#24353c" },
       },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: "#94a3b8", labelBackgroundColor: "#0f766e" },
-        horzLine: { color: "#94a3b8", labelBackgroundColor: "#0f766e" },
+        vertLine: { color: "#64748b", labelBackgroundColor: "#14b8a6" },
+        horzLine: { color: "#64748b", labelBackgroundColor: "#14b8a6" },
       },
-      rightPriceScale: { borderColor: "#e5e7eb" },
-      timeScale: { borderColor: "#e5e7eb", rightOffset: 4, barSpacing: 8 },
+      rightPriceScale: { borderColor: "#24353c" },
+      timeScale: { borderColor: "#24353c", rightOffset: 4, barSpacing: 8 },
     });
     chartRef.current = chart;
 
     const closeSeries = chart.addSeries(LineSeries, {
-      color: "#0f766e",
+      color: "#2dd4bf",
       lineWidth: 3,
       priceLineVisible: false,
     });
@@ -138,9 +138,9 @@ export function StockChart({
 
     if (seriesData.upperBand.length) {
       const upper = chart.addSeries(AreaSeries, {
-        lineColor: "rgba(15, 118, 110, 0.35)",
-        topColor: "rgba(45, 212, 191, 0.28)",
-        bottomColor: "rgba(45, 212, 191, 0.04)",
+        lineColor: "rgba(45, 212, 191, 0.45)",
+        topColor: "rgba(45, 212, 191, 0.22)",
+        bottomColor: "rgba(45, 212, 191, 0.02)",
         lineWidth: 1,
         priceLineVisible: false,
         lastValueVisible: false,
@@ -149,7 +149,7 @@ export function StockChart({
     }
     if (seriesData.lowerBand.length) {
       const lower = chart.addSeries(LineSeries, {
-        color: "rgba(15, 118, 110, 0.35)",
+        color: "rgba(45, 212, 191, 0.45)",
         lineWidth: 1,
         lineStyle: LineStyle.Dotted,
         priceLineVisible: false,
@@ -160,7 +160,7 @@ export function StockChart({
 
     if (seriesData.forecastLine.length) {
       const forecastSeries = chart.addSeries(LineSeries, {
-        color: "#0f766e",
+        color: "#2dd4bf",
         lineWidth: 2,
         lineStyle: LineStyle.Dashed,
         priceLineVisible: false,
@@ -169,7 +169,7 @@ export function StockChart({
     }
     if (seriesData.pathLine.length) {
       const pathSeries = chart.addSeries(LineSeries, {
-        color: "#b45309",
+        color: "#fbbf24",
         lineWidth: 2,
         lineStyle: LineStyle.Dashed,
         priceLineVisible: false,

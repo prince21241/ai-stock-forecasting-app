@@ -78,6 +78,7 @@ automatically retrained, and does not provide investment advice or guaranteed pr
 - Report risk notes rewrite from forecast metrics + educational disclaimer
 - News digest (3 bullets from fetched headlines tied to forecast snapshot)
 - Ask-the-report Q&A (`POST /forecasts/{symbol}/ask-report`) scoped to report + forecast
+- AI news summary in the ticker News panel (`GET /news/{symbol}`) grounded in fetched headlines
 
 ## Future phases (not implemented)
 

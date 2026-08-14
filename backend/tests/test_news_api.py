@@ -1,6 +1,9 @@
+from unittest.mock import AsyncMock
+
 from httpx import AsyncClient
 
 from app.services.alpha_vantage_news import AlphaVantageNewsClient
+from app.services.llm_brief_service import LlmTextResult
 
 
 def test_parse_news_payload() -> None:
@@ -33,14 +36,29 @@ def test_parse_news_payload() -> None:
     assert articles[0].sentiment_label == "Somewhat-Bullish"
 
 
-async def test_news_endpoint_and_cache(client: AsyncClient) -> None:
+async def test_news_endpoint_and_cache(client: AsyncClient, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "app.services.news_service.summarize_ticker_news",
+        AsyncMock(
+            return_value=LlmTextResult(
+                status="available",
+                text="- AAPL headlines lean somewhat bullish.\n- Coverage stays educational only.",
+                provider="groq",
+                model="llama-3.3-70b-versatile",
+                message="AI news summary generated from fetched headlines only.",
+            )
+        ),
+    )
     first = await client.get("/api/v1/news/aapl?limit=10")
     second = await client.get("/api/v1/news/AAPL?limit=10")
     assert first.status_code == 200
     assert first.json()["symbol"] == "AAPL"
     assert first.json()["data"][0]["title"].startswith("AAPL update")
     assert first.json()["cached"] is False
+    assert first.json()["llm_status"] == "available"
+    assert "bullish" in first.json()["llm_summary"].lower()
     assert second.json()["cached"] is True
+    assert second.json()["llm_summary"] == first.json()["llm_summary"]
 
 
 async def test_news_endpoint_validates_limit(client: AsyncClient) -> None:

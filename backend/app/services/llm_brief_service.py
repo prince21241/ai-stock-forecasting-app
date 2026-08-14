@@ -64,6 +64,13 @@ NEWS_SYSTEM = (
     "Do not invent headlines."
 )
 
+NEWS_PANEL_SYSTEM = (
+    f"{BASE_RULES} "
+    "Write a short AI news summary for a stock dashboard. Use 3-4 short bullet lines grounded "
+    "ONLY in the provided headlines (title, source, sentiment). Do not invent headlines, "
+    "prices, or recommendations. Mention overall tone only if supported by the labels."
+)
+
 ASK_SYSTEM = (
     f"{BASE_RULES} "
     "Answer the user question using ONLY the provided report markdown and forecast JSON. "
@@ -218,6 +225,28 @@ async def digest_news(
         ),
         settings=settings,
         success_message="News digest generated from fetched headlines only.",
+    )
+
+
+async def summarize_ticker_news(
+    *,
+    symbol: str,
+    headlines: list[dict[str, Any]],
+    settings: Settings,
+) -> LlmTextResult:
+    if not headlines:
+        return LlmTextResult(
+            status="skipped",
+            message="No news headlines available to summarize for this symbol.",
+        )
+    return await complete_llm(
+        system_prompt=NEWS_PANEL_SYSTEM,
+        user_prompt=(
+            f"Summarize recent news for {symbol} from these headlines only:\n"
+            f"{json.dumps(headlines, indent=2, default=str)}"
+        ),
+        settings=settings,
+        success_message="AI news summary generated from fetched headlines only.",
     )
 
 

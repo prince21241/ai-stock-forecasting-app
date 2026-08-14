@@ -322,6 +322,52 @@ async def test_explain_ranking_success(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_summarize_ticker_news_success(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = SimpleNamespace(
+        llm_provider="groq",
+        llm_api_key="gsk-test",
+        llm_model="",
+        llm_timeout_seconds=5.0,
+    )
+
+    class FakeResponse:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return {
+                "choices": [
+                    {"message": {"content": "- Headline one.\n- Headline two."}}
+                ]
+            }
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def post(self, *args, **kwargs):
+            return FakeResponse()
+
+    monkeypatch.setattr("app.services.llm_brief_service.httpx.AsyncClient", FakeClient)
+    from app.services.llm_brief_service import summarize_ticker_news
+
+    result = await summarize_ticker_news(
+        symbol="AAPL",
+        headlines=[{"title": "Apple rises", "source": "Example", "sentiment_label": "Bullish"}],
+        settings=settings,
+    )
+    assert result.status == "available"
+    assert result.text is not None
+    assert "Headline" in result.text
+
+
+@pytest.mark.asyncio
 async def test_answer_report_question_marks_refusal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
