@@ -66,6 +66,19 @@ automatically retrained, and does not provide investment advice or guaranteed pr
 - Optional LLM research brief on top of the deterministic financial report
   (`LLM_PROVIDER=openai|anthropic` + `LLM_API_KEY`; graceful disable/fail)
 
+## Phase 6 — free LLM providers (complete)
+
+- Expand `LLM_PROVIDER` to `groq | gemini | openrouter | openai | anthropic`
+- OpenAI-compatible clients for Groq and OpenRouter; Gemini `generateContent`
+- Friendly dashboard errors for 429 / missing credits (suggest Groq or Gemini)
+
+## Phase 7 — grounded LLM research features (complete)
+
+- Watchlist rank explainer (one paragraph from rank/score/signal/reason only)
+- Report risk notes rewrite from forecast metrics + educational disclaimer
+- News digest (3 bullets from fetched headlines tied to forecast snapshot)
+- Ask-the-report Q&A (`POST /forecasts/{symbol}/ask-report`) scoped to report + forecast
+
 ## Future phases (not implemented)
 
 - Feature-store / MLflow-equivalent cloud tracking

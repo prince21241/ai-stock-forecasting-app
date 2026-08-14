@@ -1,3 +1,4 @@
+import asyncio
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Literal
@@ -10,6 +11,7 @@ from app.repositories.experiment_repository import ExperimentRepository, experim
 from app.repositories.forecast_repository import ForecastRepository, to_response
 from app.repositories.stock_repository import StockRepository
 from app.schemas.forecast import (
+    AskReportResponse,
     BacktestEquityPoint,
     BacktestSummary,
     CalibrationSummary,
@@ -68,7 +70,13 @@ from app.services.forecast_models.base import (
 )
 from app.services.forecast_models.lstm_model import HAS_TORCH, LSTMForecastModel
 from app.services.forecast_models.ridge import RidgeModelState
-from app.services.llm_brief_service import generate_research_brief
+from app.services.llm_brief_service import (
+    answer_report_question,
+    digest_news,
+    explain_ranking,
+    generate_research_brief,
+    rewrite_risk_notes,
+)
 from app.services.path_service import forecast_seven_day_path
 from app.services.portfolio_sim_service import (
     align_walk_forward_regimes,
@@ -863,17 +871,99 @@ class ForecastService:
             forecast = await self.train_and_forecast(symbol)
         articles, _ = await self._load_news(symbol)
         markdown = build_financial_report_markdown(forecast, articles or [])
-        llm = await generate_research_brief(markdown, get_settings())
+        settings = get_settings()
+        risk_context = {
+            "symbol": forecast.symbol,
+            "signal_status": forecast.signal_status,
+            "predicted_return_percent": forecast.predicted_return_percent,
+            "probability_up_percent": forecast.probability_up_percent,
+            "price_range_low": forecast.price_range_low,
+            "price_range_high": forecast.price_range_high,
+            "metrics": forecast.metrics.model_dump(),
+            "regime": forecast.regime.model_dump() if forecast.regime else None,
+            "conformal": forecast.conformal.model_dump() if forecast.conformal else None,
+            "disclaimer": forecast.disclaimer,
+        }
+        headlines = [
+            {
+                "title": article.title,
+                "published_at": article.published_at.isoformat(),
+                "sentiment_label": article.sentiment_label,
+                "source": article.source,
+            }
+            for article in (articles or [])[:8]
+        ]
+        forecast_snapshot = {
+            "symbol": forecast.symbol,
+            "signal_status": forecast.signal_status,
+            "predicted_return_percent": forecast.predicted_return_percent,
+            "probability_up_percent": forecast.probability_up_percent,
+            "model_name": forecast.model_name,
+        }
+        brief, risk, news = await asyncio.gather(
+            generate_research_brief(markdown, settings),
+            rewrite_risk_notes(risk_context, settings),
+            digest_news(
+                headlines=headlines,
+                forecast_snapshot=forecast_snapshot,
+                settings=settings,
+            ),
+        )
         return FinancialReportResponse(
             symbol=symbol,
             markdown=markdown,
             html=markdown_to_simple_html(markdown),
             generated_at=datetime.now(UTC),
-            llm_brief=llm.brief,
-            llm_status=llm.status,
-            llm_provider=llm.provider,
-            llm_model=llm.model,
-            llm_message=llm.message,
+            llm_brief=brief.brief,
+            llm_status=brief.status,
+            llm_provider=brief.provider,
+            llm_model=brief.model,
+            llm_message=brief.message,
+            risk_notes=risk.text,
+            risk_status=risk.status,
+            risk_message=risk.message,
+            news_digest=news.text,
+            news_digest_status=news.status,
+            news_digest_message=news.message,
+        )
+
+    async def ask_about_report(self, raw_symbol: str, question: str) -> AskReportResponse:
+        symbol = normalize_symbol(raw_symbol)
+        forecast = await self.get_latest(symbol)
+        if forecast is None:
+            raise InsufficientForecastDataError(
+                "No stored forecast found. Train a forecast before asking about the report."
+            )
+        articles, _ = await self._load_news(symbol)
+        markdown = build_financial_report_markdown(forecast, articles or [])
+        forecast_context = {
+            "symbol": forecast.symbol,
+            "as_of_date": forecast.as_of_date.isoformat(),
+            "latest_close": forecast.latest_close,
+            "predicted_return_percent": forecast.predicted_return_percent,
+            "predicted_price": forecast.predicted_price,
+            "probability_up_percent": forecast.probability_up_percent,
+            "signal_status": forecast.signal_status,
+            "model_name": forecast.model_name,
+            "metrics": forecast.metrics.model_dump(),
+            "regime": forecast.regime.model_dump() if forecast.regime else None,
+            "disclaimer": forecast.disclaimer,
+        }
+        result = await answer_report_question(
+            question=question,
+            report_markdown=markdown,
+            forecast_context=forecast_context,
+            settings=get_settings(),
+        )
+        return AskReportResponse(
+            symbol=symbol,
+            question=question.strip(),
+            answer=result.text,
+            refused=result.refused,
+            llm_status=result.status,
+            llm_provider=result.provider,
+            llm_model=result.model,
+            llm_message=result.message,
         )
 
     async def simulate_portfolio(
@@ -1001,7 +1091,20 @@ class ForecastService:
             RankedSymbol(rank=index + 1, **candidate)
             for index, candidate in enumerate(candidates)
         ]
-        return RankResponse(count=len(data), retrain=retrain, data=data)
+        explanation = await explain_ranking(
+            [item.model_dump() for item in data],
+            get_settings(),
+        )
+        return RankResponse(
+            count=len(data),
+            retrain=retrain,
+            data=data,
+            llm_explanation=explanation.text,
+            llm_status=explanation.status,
+            llm_provider=explanation.provider,
+            llm_model=explanation.model,
+            llm_message=explanation.message,
+        )
 
     async def retrain_symbols(self, symbols: list[str]) -> RetrainResponse:
         forecasts: list[ForecastResponse] = []

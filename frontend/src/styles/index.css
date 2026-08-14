@@ -528,6 +528,34 @@ a { color: var(--teal); text-decoration: none; }
   white-space: pre-wrap;
 }
 .report-llm-body.muted { color: var(--muted); }
+.report-ask {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--teal) 22%, transparent);
+}
+.report-ask-form {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 10px;
+}
+.report-ask-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--muted) 35%, transparent);
+  background: color-mix(in srgb, var(--bg) 88%, white);
+  color: inherit;
+  font: inherit;
+}
+.report-ask-form button {
+  white-space: nowrap;
+}
+.report-llm-refused {
+  border-color: color-mix(in srgb, var(--muted) 40%, transparent);
+}
+.rank-explain {
+  margin-top: 12px;
+}
 
 .report-html {
   max-height: 320px;

@@ -109,6 +109,12 @@ scratch path when PyTorch is installed, and can require Clerk Bearer JWTs on mut
 `CLERK_JWKS_URL` is configured.
 
 Phase 5 assigns watchlist ranks after sorting (so unavailable symbols no longer crash validation)
-and can optionally call OpenAI or Anthropic to write a short research brief that summarizes the
-deterministic report only. Without `LLM_PROVIDER` + `LLM_API_KEY`, report generation still
-returns the deterministic markdown/HTML with `llm_status=disabled`.
+and can optionally call an LLM to write a short research brief that summarizes the
+deterministic report only. Phase 6 accepts `LLM_PROVIDER` values
+`groq | gemini | openrouter | openai | anthropic`. Without `LLM_PROVIDER` + `LLM_API_KEY`,
+report generation still returns the deterministic markdown/HTML with `llm_status=disabled`.
+Quota and rate-limit failures return actionable dashboard copy instead of raw HTTP URLs.
+Phase 7 adds grounded LLM helpers on top of that path: watchlist rank explanation,
+plain-English risk notes, a three-bullet news digest, and ask-the-report Q&A
+(`POST /forecasts/{symbol}/ask-report`) that refuses questions outside the current
+report and forecast context.

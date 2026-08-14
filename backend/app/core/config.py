@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     clerk_jwks_url: str = ""
     clerk_audience: str = ""
     enable_lstm: bool = True
-    llm_provider: str = ""  # openai | anthropic | empty disables
+    llm_provider: str = ""  # groq | gemini | openrouter | openai | anthropic | empty disables
     llm_api_key: str = ""
     llm_model: str = ""
     llm_timeout_seconds: float = 30.0

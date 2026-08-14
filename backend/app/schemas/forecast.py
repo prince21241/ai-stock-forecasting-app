@@ -208,7 +208,28 @@ class FinancialReportResponse(BaseModel):
     html: str
     generated_at: datetime
     llm_brief: str | None = None
-    llm_status: Literal["available", "disabled", "failed"] = "disabled"
+    llm_status: Literal["available", "disabled", "failed", "skipped"] = "disabled"
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    llm_message: str = ""
+    risk_notes: str | None = None
+    risk_status: Literal["available", "disabled", "failed", "skipped"] = "disabled"
+    risk_message: str = ""
+    news_digest: str | None = None
+    news_digest_status: Literal["available", "disabled", "failed", "skipped"] = "disabled"
+    news_digest_message: str = ""
+
+
+class AskReportRequest(BaseModel):
+    question: str = Field(min_length=3, max_length=500)
+
+
+class AskReportResponse(BaseModel):
+    symbol: str
+    question: str
+    answer: str | None = None
+    refused: bool = False
+    llm_status: Literal["available", "disabled", "failed", "skipped"] = "disabled"
     llm_provider: str | None = None
     llm_model: str | None = None
     llm_message: str = ""
@@ -252,6 +273,11 @@ class RankResponse(BaseModel):
     count: int
     retrain: bool
     data: list[RankedSymbol]
+    llm_explanation: str | None = None
+    llm_status: Literal["available", "disabled", "failed", "skipped"] = "disabled"
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    llm_message: str = ""
 
 
 class RetrainRequest(BaseModel):

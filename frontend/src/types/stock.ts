@@ -216,10 +216,27 @@ export interface FinancialReportResponse {
   html: string;
   generated_at: string;
   llm_brief?: string | null;
-  llm_status?: "available" | "disabled" | "failed";
+  llm_status?: "available" | "disabled" | "failed" | "skipped";
   llm_provider?: string | null;
   llm_model?: string | null;
   llm_message?: string;
+  risk_notes?: string | null;
+  risk_status?: "available" | "disabled" | "failed" | "skipped";
+  risk_message?: string;
+  news_digest?: string | null;
+  news_digest_status?: "available" | "disabled" | "failed" | "skipped";
+  news_digest_message?: string;
+}
+
+export interface AskReportResponse {
+  symbol: string;
+  question: string;
+  answer?: string | null;
+  refused: boolean;
+  llm_status: "available" | "disabled" | "failed" | "skipped";
+  llm_provider?: string | null;
+  llm_model?: string | null;
+  llm_message: string;
 }
 
 export interface BatchSyncItem {
@@ -255,6 +272,11 @@ export interface RankResponse {
   count: number;
   retrain: boolean;
   data: RankedSymbol[];
+  llm_explanation?: string | null;
+  llm_status?: "available" | "disabled" | "failed" | "skipped";
+  llm_provider?: string | null;
+  llm_model?: string | null;
+  llm_message?: string;
 }
 
 export interface PortfolioEquityPoint {

@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { setAuthTokenGetter } from "../api/authToken";
 import {
+  askFinancialReport,
   loadExperiments,
   loadFinancialReport,
   loadForecastHistory,
@@ -55,6 +56,10 @@ export function Dashboard() {
   const [lastSyncAt, setLastSyncAt] = useState<Date | null>(null);
   const [quotes, setQuotes] = useState<Record<string, WatchlistQuote>>({});
   const [ranking, setRanking] = useState<RankedSymbol[]>([]);
+  const [rankExplanation, setRankExplanation] = useState<string | null>(null);
+  const [rankExplanationStatus, setRankExplanationStatus] = useState("disabled");
+  const [rankExplanationMessage, setRankExplanationMessage] = useState("");
+  const [rankExplanationMeta, setRankExplanationMeta] = useState("");
   const [portfolio, setPortfolio] = useState<PortfolioSimResponse | null>(null);
   const [experiments, setExperiments] = useState<ExperimentRun[]>([]);
   const [report, setReport] = useState<FinancialReportResponse | null>(null);
@@ -215,6 +220,14 @@ export function Dashboard() {
     try {
       const response = await rankForecasts(favorites, false);
       setRanking(response.data);
+      setRankExplanation(response.llm_explanation ?? null);
+      setRankExplanationStatus(response.llm_status ?? "disabled");
+      setRankExplanationMessage(response.llm_message ?? "");
+      setRankExplanationMeta(
+        response.llm_status === "available"
+          ? `${response.llm_provider ?? "llm"} · ${response.llm_model ?? "model"}`
+          : "",
+      );
       setSuccess(`Ranked ${response.count} watchlist symbols.`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to rank watchlist.");
@@ -318,6 +331,10 @@ export function Dashboard() {
               loading={loading}
               onRank={() => void runRanking()}
               onSelect={(next) => void selectSymbol(next)}
+              explanation={rankExplanation}
+              explanationStatus={rankExplanationStatus}
+              explanationMessage={rankExplanationMessage}
+              explanationMeta={rankExplanationMeta}
             />
           </aside>
         </div>
@@ -336,6 +353,7 @@ export function Dashboard() {
             report={report}
             loading={loading}
             onGenerate={() => void runReport()}
+            onAsk={(question) => askFinancialReport(symbol.trim(), question)}
           />
           <StockNews
             symbol={activeSymbol}
@@ -347,7 +365,7 @@ export function Dashboard() {
       </main>
       <footer className="ops-footer">
         <p>For educational and research use only. This application does not provide financial advice.</p>
-        <span>Stock Agent Ops · Phase 4 research console</span>
+        <span>Stock Agent Ops · Phase 7 research console</span>
       </footer>
     </div>
   );
