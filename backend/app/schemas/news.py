@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -20,3 +21,8 @@ class StockNewsResponse(BaseModel):
     count: int
     cached: bool
     data: list[NewsArticle]
+    llm_summary: str | None = None
+    llm_status: Literal["available", "disabled", "failed", "skipped"] = "disabled"
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    llm_message: str = ""

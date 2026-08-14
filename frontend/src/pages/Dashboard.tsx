@@ -53,6 +53,10 @@ export function Dashboard() {
   const [news, setNews] = useState<NewsArticle[]>([]);
   const [newsLoading, setNewsLoading] = useState(false);
   const [newsError, setNewsError] = useState("");
+  const [newsSummary, setNewsSummary] = useState<string | null>(null);
+  const [newsSummaryStatus, setNewsSummaryStatus] = useState("disabled");
+  const [newsSummaryMessage, setNewsSummaryMessage] = useState("");
+  const [newsSummaryMeta, setNewsSummaryMeta] = useState("");
   const [lastSyncAt, setLastSyncAt] = useState<Date | null>(null);
   const [quotes, setQuotes] = useState<Record<string, WatchlistQuote>>({});
   const [ranking, setRanking] = useState<RankedSymbol[]>([]);
@@ -113,8 +117,20 @@ export function Dashboard() {
     try {
       const response = await loadStockNews(target);
       setNews(response.data);
+      setNewsSummary(response.llm_summary ?? null);
+      setNewsSummaryStatus(response.llm_status ?? "disabled");
+      setNewsSummaryMessage(response.llm_message ?? "");
+      setNewsSummaryMeta(
+        response.llm_status === "available"
+          ? `${response.llm_provider ?? "llm"} · ${response.llm_model ?? "model"}`
+          : "",
+      );
     } catch (caught) {
       setNews([]);
+      setNewsSummary(null);
+      setNewsSummaryStatus("disabled");
+      setNewsSummaryMessage("");
+      setNewsSummaryMeta("");
       setNewsError(caught instanceof Error ? caught.message : "Unable to load news.");
     } finally {
       setNewsLoading(false);
@@ -360,6 +376,10 @@ export function Dashboard() {
             articles={news}
             loading={newsLoading}
             error={newsError}
+            llmSummary={newsSummary}
+            llmStatus={newsSummaryStatus}
+            llmMessage={newsSummaryMessage}
+            llmMeta={newsSummaryMeta}
           />
         </div>
       </main>

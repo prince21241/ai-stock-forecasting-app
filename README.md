@@ -235,6 +235,7 @@ Validate Compose configuration with `docker compose config`.
 - The dashboard loads up to 5000 stored daily bars for the candlestick chart, with 1D through ALL
   range controls including full-history view.
 - News availability, depth, sentiment labels, and request frequency depend on Alpha Vantage.
+  When LLM is configured, `GET /news/{symbol}` also returns an AI summary of fetched headlines.
 - Optional LSTM timing requires the `lstm` extra (`torch`); without it, training still succeeds and
   reports that the LSTM path is unavailable.
 - The financial report body is always deterministic. The optional LLM brief is disabled unless

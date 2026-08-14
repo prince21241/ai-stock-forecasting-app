@@ -324,5 +324,13 @@ export interface NewsArticle {
 }
 
 export interface StockNewsResponse {
-  symbol: string; count: number; cached: boolean; data: NewsArticle[];
+  symbol: string;
+  count: number;
+  cached: boolean;
+  data: NewsArticle[];
+  llm_summary?: string | null;
+  llm_status?: "available" | "disabled" | "failed" | "skipped";
+  llm_provider?: string | null;
+  llm_model?: string | null;
+  llm_message?: string;
 }
